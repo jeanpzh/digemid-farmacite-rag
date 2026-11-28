@@ -32,11 +32,12 @@ export const retrievalStatusSchema = z.object({
 });
 
 export const modelUsageSchema = z.object({
-  stage: z.enum(["router", "answer"]),
+  stage: z.enum(["router", "answer", "rerank"]),
   provider: z.string(),
   model: z.string(),
   input_tokens: z.number().int().nonnegative().nullable().optional(),
   output_tokens: z.number().int().nonnegative().nullable().optional(),
+  requests: z.number().int().nonnegative().nullable().optional(),
 });
 
 export const turnMetricsSchema = z.object({

@@ -301,12 +301,18 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
                   >
                     <span className="min-w-0 truncate text-muted-foreground">
                       <span className="font-medium text-foreground">
-                        {item.stage === "router" ? "Enrutador" : "Respuesta"}
+                        {item.stage === "router"
+                          ? "Enrutador"
+                          : item.stage === "rerank"
+                            ? "Reranking"
+                            : "Respuesta"}
                       </span>{" "}
                       <span className="font-mono text-[10px]">({item.model})</span>
                     </span>
                     <span className="shrink-0 font-mono text-[11px] text-foreground">
-                      {item.input_tokens ?? "—"} in / {item.output_tokens ?? "—"} out
+                      {item.requests != null
+                        ? `${item.requests} ${item.requests === 1 ? "consulta" : "consultas"}`
+                        : `${item.input_tokens ?? "—"} in / ${item.output_tokens ?? "—"} out`}
                     </span>
                   </li>
                 ))}
