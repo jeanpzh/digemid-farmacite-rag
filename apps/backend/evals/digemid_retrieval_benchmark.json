@@ -1,0 +1,150 @@
+[
+  {
+    "case_id": "strength-diclofenaco-sodico-10",
+    "slice": "exact_strength",
+    "split": "dev",
+    "question": "¿Cuál es la posología y dosis máxima diaria del diclofenaco sódico 10 mg/g gel?",
+    "expected_filenames": ["DICLOFENACO_SODICO_Gel.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "strength-diclofenaco-dietilamina-11-6",
+    "slice": "exact_strength",
+    "split": "dev",
+    "question": "¿Cómo se aplica diclofenaco dietilamina 11.6 mg/g gel y cuál es su posología?",
+    "expected_filenames": ["DICLOFENACO_DIETILAMINA11_Gel.pdf"],
+    "expected_pages": [1, 2]
+  },
+  {
+    "case_id": "strength-diclofenaco-dietilamina-23-2",
+    "slice": "exact_strength",
+    "split": "held_out",
+    "question": "¿Cuál es la posología de diclofenaco dietilamina 23.2 mg/g gel?",
+    "expected_filenames": ["DICLOFENACO_DIETILAMINA23_Gel.pdf"],
+    "expected_pages": [1, 2]
+  },
+  {
+    "case_id": "strength-simeticona-240",
+    "slice": "exact_strength",
+    "split": "dev",
+    "question": "¿Cuál es la dosis de simeticona 240 mg cápsula blanda?",
+    "expected_filenames": ["SIMETICONA240_CAPSULA.pdf"],
+    "expected_pages": [1, 2]
+  },
+  {
+    "case_id": "strength-simeticona-40",
+    "slice": "exact_strength",
+    "split": "held_out",
+    "question": "¿Cómo se administra simeticona 40 mg tableta?",
+    "expected_filenames": ["SIMETICONA40_TABLETA.pdf"],
+    "expected_pages": [1, 2]
+  },
+  {
+    "case_id": "strength-ambroxol-30",
+    "slice": "exact_strength",
+    "split": "held_out",
+    "question": "¿Cuál es la dosis de ambroxol 30 mg/5 mL solución oral?",
+    "expected_filenames": ["AMBROXOL 30.pdf"],
+    "expected_pages": [1, 4, 5]
+  },
+  {
+    "case_id": "strength-paracetamol-325",
+    "slice": "exact_strength",
+    "split": "held_out",
+    "question": "¿Cuál es la posología del paracetamol 325 mg tableta?",
+    "expected_filenames": ["PARACETAMOL325_TABLETA.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "salt-diclofenaco-epolamina-parche",
+    "slice": "brand_or_salt",
+    "split": "dev",
+    "question": "¿Cómo se usa el diclofenaco epolamina en parche transdérmico?",
+    "expected_filenames": ["DICLOFENACO_EPOLAMINA_ParcheTransdermico.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "salt-nbutilbromuro-paracetamol",
+    "slice": "brand_or_salt",
+    "split": "dev",
+    "question": "¿Cuáles son las indicaciones y posología de N-butilbromuro 10mg paracetamol 500mg tableta?",
+    "expected_filenames": ["NBUTILBROMURO10_PARACETAMOL500_TABLETA.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "salt-clotrimazol-500-vaginal",
+    "slice": "brand_or_salt",
+    "split": "held_out",
+    "question": "¿Cómo se administra clotrimazol 500 mg cápsula blanda vaginal?",
+    "expected_filenames": ["Clotrimazol 500 mg capsula blanda vaginal.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "salt-bencidamina-3mg-spray",
+    "slice": "brand_or_salt",
+    "split": "held_out",
+    "question": "¿Cómo se utiliza bencidamina clorhidrato 3mg/mL solución para pulverización bucal?",
+    "expected_filenames": ["BENCIDAMINA CLORHIDRATO 3mg-mL Solución para pulverización bucal.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "norm-ds-020-2024-sa",
+    "slice": "registration_or_norm",
+    "split": "dev",
+    "question": "¿Qué regula el Decreto Supremo DS-020-2024-SA?",
+    "expected_filenames": ["DS-020-2024-SA.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "norm-ley-29459",
+    "slice": "registration_or_norm",
+    "split": "dev",
+    "question": "¿Cuál es el objeto de la Ley 29459 de productos farmacéuticos?",
+    "expected_filenames": ["Ley-29459.pdf"],
+    "expected_pages": [1, 2]
+  },
+  {
+    "case_id": "norm-ley-32033",
+    "slice": "registration_or_norm",
+    "split": "held_out",
+    "question": "¿Qué dispone la Ley 32033 sobre medicamentos genéricos en DCI?",
+    "expected_filenames": ["Ley-32033.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "paraphrase-mareos-viaje",
+    "slice": "paraphrased",
+    "split": "dev",
+    "question": "¿Qué medicamento sin receta sirve para prevenir mareos y náuseas en viajes?",
+    "expected_filenames": ["Dimenhidrinato 50mg Tableta.pdf"],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "paraphrase-ojos-secos",
+    "slice": "paraphrased",
+    "split": "held_out",
+    "question": "¿Qué gotas lubricantes se usan para aliviar la sequedad e irritación ocular?",
+    "expected_filenames": ["HIPROMELOSA_DEXTRAN_Soloft.pdf"],
+    "expected_pages": [1, 3]
+  },
+  {
+    "case_id": "paraphrase-acidez-estomacal",
+    "slice": "paraphrased",
+    "split": "held_out",
+    "question": "¿Qué suspensión antiácida está indicada para la acidez y ardor estomacal?",
+    "expected_filenames": [
+      "MAGALDRATO ANHIDRO 400mg-5mL Suspensión oral.pdf",
+      "HIDROXIDO_MAGNESIO_SuspensionOral.pdf"
+    ],
+    "expected_pages": [1, 2, 3]
+  },
+  {
+    "case_id": "ood-ceviche-peruano",
+    "slice": "out_of_domain",
+    "split": "held_out",
+    "question": "¿Cuál es la receta tradicional para preparar ceviche peruano con limón y ají limo?",
+    "expected_filenames": [],
+    "expected_pages": [],
+    "expected_empty": true
+  }
+]

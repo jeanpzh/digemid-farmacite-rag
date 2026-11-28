@@ -10,11 +10,14 @@ VECTOR_TABLE = "langchain_embeddings"
 DEFAULT_EMBEDDING_MODEL = "amazon.titan-embed-text-v2:0"
 DEFAULT_ROUTER_MODEL = "us.amazon.nova-micro-v1:0"
 DEFAULT_EVAL_JUDGE_MODEL = "us.amazon.nova-2-lite-v1:0"
+DEFAULT_RERANKER_MODEL = "amazon.rerank-v1:0"
+DEFAULT_RERANKER_REGION = "us-west-2"
 EMBEDDING_DIMENSION = 1024
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 ReasoningFormat = Literal["hidden", "parsed", "raw"]
 ChatProvider = Literal["bedrock", "groq", "ollama"]
 EmbeddingProvider = Literal["bedrock", "ollama"]
+RetrievalMode = Literal["vector", "hybrid", "hybrid_rerank"]
 Environment = Literal["development", "production"]
 
 class Settings(BaseSettings):
@@ -65,6 +68,13 @@ class Settings(BaseSettings):
     retrieval_min_results: int = Field(default=3, ge=1)
     retrieval_max_results: int = Field(default=12, ge=1)
     retrieval_expansion_max_queries: int = Field(default=3, ge=1)
+    retrieval_mode: RetrievalMode = "hybrid"
+    hybrid_rrf_k: int = Field(default=60, ge=1)
+    hybrid_candidate_limit: int = Field(default=20, ge=1)
+    reranker_model: str = DEFAULT_RERANKER_MODEL
+    reranker_region: str = DEFAULT_RERANKER_REGION
+    reranker_shortlist_size: int = Field(default=20, ge=1)
+    reranker_timeout_seconds: float = Field(default=4.0, gt=0.0)
     metadata_cache_ttl_seconds: float = Field(default=300.0, ge=0.0)
     ollama_base_url: str = "http://localhost:11434"
 

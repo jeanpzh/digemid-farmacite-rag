@@ -137,22 +137,33 @@ PRICES_PER_MILLION: dict[tuple[str, str], tuple[float, float]] = {
     ("bedrock", "amazon.titan-embed-text-v2:0"): (0.02, 0.0),
 }
 
+# USD per request for query-billed models (e.g., Bedrock Rerank: $2/1k Cohere, $1/1k Amazon).
+PER_REQUEST_PRICES_USD: dict[tuple[str, str], float] = {
+    ("bedrock", "cohere.rerank-v3-5:0"): 0.002,
+    ("bedrock", "amazon.rerank-v1:0"): 0.001,
+}
+
 
 def estimate_cost_usd(
     usages: Sequence[ModelUsage],
     prices: dict[tuple[str, str], tuple[float, float]] = PRICES_PER_MILLION,
+    request_prices: dict[tuple[str, str], float] = PER_REQUEST_PRICES_USD,
 ) -> float | None:
     """Estimated USD cost of the given model calls.
 
     Returns None ("unknown") if ANY call has unknown token counts or a model
-    missing from `prices`: a partial sum would look precise but be wrong.
-    An empty list costs 0.0.
+    missing from `prices`/`request_prices`: a partial sum would look precise
+    but be wrong. An empty list costs 0.0.
     """
     total = 0.0
     for usage in usages:
+        key = (usage.provider, usage.model)
+        if usage.requests is not None and key in request_prices:
+            total += usage.requests * request_prices[key]
+            continue
         if usage.input_tokens is None or usage.output_tokens is None:
             return None
-        rate = prices.get((usage.provider, usage.model))
+        rate = prices.get(key)
         if rate is None:
             return None
         input_price, output_price = rate

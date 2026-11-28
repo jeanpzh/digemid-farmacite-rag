@@ -2,10 +2,13 @@ import { z } from "zod";
 
 const pipelineModelSchema = z.object({ provider: z.string(), model: z.string() });
 
+export const retrievalModeSchema = z.enum(["vector", "hybrid", "hybrid_rerank"]);
+
 const retrievalSchema = z.object({
   max_distance: z.number(),
   min_results: z.number().int(),
   expansion_max_queries: z.number().int(),
+  retrieval_mode: retrievalModeSchema.default("hybrid"),
 });
 
 export const pipelineSchema = z.object({
@@ -13,6 +16,7 @@ export const pipelineSchema = z.object({
   router: pipelineModelSchema,
   embeddings: pipelineModelSchema,
   judge: pipelineModelSchema,
+  reranker: pipelineModelSchema.optional(),
   retrieval: retrievalSchema,
   trial_limits: retrievalSchema,
 });

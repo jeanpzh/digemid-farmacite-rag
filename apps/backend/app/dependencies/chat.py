@@ -1,11 +1,13 @@
-from app.services.query_generator import QueryGenerator
-from app.services.query_router import QueryRouter
-from app.services.response_generator import ResponseGenerator
-from app.services.context_builder import ContextBuilder
 from app.services._multiquery_retriever import MultiqueryRetriever
 from app.services.chat import ChatService
+from app.services.context_builder import ContextBuilder
+from app.services.lexical_retriever import LexicalRetriever
+from app.services.query_generator import QueryGenerator
+from app.services.query_router import QueryRouter
+from app.services.reranker import BedrockReranker
+from app.services.response_generator import ResponseGenerator
 from app.services.vector_retriever import VectorRetriever
-from app.settings import settings
+from app.settings import RetrievalMode, settings
 
 
 def create_chat_service(
@@ -17,26 +19,55 @@ def create_chat_service(
     max_distance: float = settings.retrieval_max_distance,
     min_results: int = settings.retrieval_min_results,
     expansion_max_queries: int = settings.retrieval_expansion_max_queries,
+    retrieval_mode: RetrievalMode = settings.retrieval_mode,
+    reranker=None,
 ) -> ChatService:
     effective_router_model = router_model or model
+    use_lexical = retrieval_mode in ("hybrid", "hybrid_rerank") and metadata_engine is not None
+    vector_k = settings.hybrid_candidate_limit if use_lexical else 5
+
+    lexical_retriever = (
+        LexicalRetriever(
+            db_engine=metadata_engine,
+            collection=settings.vector_collection,
+            k=settings.hybrid_candidate_limit,
+        )
+        if use_lexical
+        else None
+    )
+
+    effective_reranker = reranker
+    if effective_reranker is None and retrieval_mode == "hybrid_rerank":
+        effective_reranker = BedrockReranker(
+            model_id=settings.reranker_model,
+            region_name=settings.reranker_region,
+            shortlist_size=settings.reranker_shortlist_size,
+            timeout_seconds=settings.reranker_timeout_seconds,
+            credentials_profile_name=settings.aws_profile,
+        )
 
     retriever = MultiqueryRetriever(
         vector_retriever=VectorRetriever(
             vector_store,
+            k=vector_k,
             collection=settings.vector_collection,
             metadata_engine=metadata_engine,
         ),
+        lexical_retriever=lexical_retriever,
+        reranker=effective_reranker,
         query_router=QueryRouter(model=effective_router_model),
         queries_generator=QueryGenerator(model=effective_router_model),
+        retrieval_mode=retrieval_mode,
+        rrf_k=settings.hybrid_rrf_k,
+        candidate_limit=settings.hybrid_candidate_limit,
+        reranker_shortlist_size=settings.reranker_shortlist_size,
         max_distance=max_distance,
         min_results=min_results,
         max_results=settings.retrieval_max_results,
         expansion_max_queries=expansion_max_queries,
     )
 
-    response_generator = ResponseGenerator(
-        model=model
-    )
+    response_generator = ResponseGenerator(model=model)
 
     return ChatService(
         context_formatter=ContextBuilder(),

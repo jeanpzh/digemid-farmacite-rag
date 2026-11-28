@@ -13,7 +13,7 @@ from app.services.golden_evaluation import (
     load_cases,
     summarize_evaluation,
 )
-from app.settings import settings
+from app.settings import RetrievalMode, settings
 
 router = APIRouter(prefix="/configuration", tags=["configuration"])
 logger = logging.getLogger(__name__)
@@ -28,6 +28,7 @@ class PipelineRetrieval(BaseModel):
     max_distance: float
     min_results: int
     expansion_max_queries: int
+    retrieval_mode: RetrievalMode = "hybrid"
 
 
 class PipelineConfiguration(BaseModel):
@@ -35,6 +36,7 @@ class PipelineConfiguration(BaseModel):
     router: PipelineModel
     embeddings: PipelineModel
     judge: PipelineModel
+    reranker: PipelineModel
     retrieval: PipelineRetrieval
     trial_limits: PipelineRetrieval
 
@@ -43,6 +45,7 @@ TRIAL_LIMITS = PipelineRetrieval(
     max_distance=max(2, settings.retrieval_max_distance),
     min_results=max(settings.retrieval_max_results, settings.retrieval_min_results),
     expansion_max_queries=max(5, settings.retrieval_expansion_max_queries),
+    retrieval_mode=settings.retrieval_mode,
 )
 
 
@@ -52,6 +55,7 @@ class PipelineTrial(PipelineRetrieval):
     max_distance: float = Field(ge=0, le=TRIAL_LIMITS.max_distance)
     min_results: int = Field(ge=1, le=TRIAL_LIMITS.min_results)
     expansion_max_queries: int = Field(ge=0, le=TRIAL_LIMITS.expansion_max_queries)
+    retrieval_mode: RetrievalMode = settings.retrieval_mode
 
 
 @router.get("/pipeline", summary="Get the active pipeline configuration")
@@ -68,10 +72,15 @@ def get_pipeline_configuration(response: Response) -> PipelineConfiguration:
         judge=PipelineModel(
             provider=settings.resolved_eval_provider, model=settings.eval_judge_model
         ),
+        reranker=PipelineModel(
+            provider=f"bedrock ({settings.reranker_region})",
+            model=settings.reranker_model,
+        ),
         retrieval=PipelineRetrieval(
             max_distance=settings.retrieval_max_distance,
             min_results=settings.retrieval_min_results,
             expansion_max_queries=settings.retrieval_expansion_max_queries,
+            retrieval_mode=settings.retrieval_mode,
         ),
         trial_limits=TRIAL_LIMITS,
     )
