@@ -20,6 +20,7 @@ from app.infraestructure.embeddings import create_embedding_service
 from app.infraestructure.llm import create_judge_model, create_model, create_router_model
 from app.infraestructure.vector_store import create_vector_store
 from app.db import engine, vector_engine
+from app.services.citation_verifier import CitationVerifier
 from app.services.document_files import DocumentFileService
 from app.services.eval_store import EvalStore
 from app.services.ragas_evaluator import RagasEvaluator
@@ -70,6 +71,10 @@ async def lifespan(app: FastAPI):
     app.state.ragas_evaluator = RagasEvaluator(
         judge_model=judge_model,
         embedding_service=embedding_service,
+        judge_model_name=settings.eval_judge_model,
+    )
+    app.state.citation_verifier = CitationVerifier(
+        judge_model=judge_model,
         judge_model_name=settings.eval_judge_model,
     )
     source_worker = asyncio.create_task(process_source_uploads()) if settings.source_library_enabled else None
