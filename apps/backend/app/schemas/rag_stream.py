@@ -79,6 +79,11 @@ class CitationEvent(BaseModel):
     data: StreamCitation
 
 
+class TurnMetricsEvent(BaseModel):
+    type: Literal["data-metrics"] = "data-metrics"
+    data: dict
+
+
 class TextStartEvent(BaseModel):
     type: Literal["text-start"] = "text-start"
     id: str
@@ -115,6 +120,7 @@ StreamEvent = (
     StartEvent
     | RetrievalStatusEvent
     | CitationEvent
+    | TurnMetricsEvent
     | TextStartEvent
     | TextDeltaEvent
     | TextEndEvent
