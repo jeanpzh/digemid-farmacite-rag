@@ -5,8 +5,17 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from app.dependencies.providers import get_eval_store, get_ragas_evaluator
+from app.dependencies.providers import (
+    get_citation_verifier,
+    get_eval_store,
+    get_ragas_evaluator,
+)
 from app.routers.chat import limiter
+from app.services.citation_verifier import (
+    CitationPassage,
+    CitationVerificationReport,
+    CitationVerifier,
+)
 from app.services.eval_store import EvalStore
 from app.services.ragas_evaluator import RagasEvaluator, TurnEvaluation
 
@@ -17,6 +26,13 @@ class TurnEvaluationRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     answer: str = Field(min_length=1, max_length=12000)
     contexts: list[str] = Field(default_factory=list, max_length=20)
+
+
+class CitationVerificationRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    answer: str = Field(min_length=1, max_length=12000)
+    citations: list[CitationPassage] = Field(default_factory=list, max_length=20)
+    deterministic_only: bool = False
 
 
 @router.get("/runs", summary="List RAGAS evaluation runs")
@@ -51,4 +67,23 @@ async def evaluate_chat_turn(
         question=payload.question,
         answer=payload.answer,
         contexts=payload.contexts,
+    )
+
+
+@router.post(
+    "/verify-citations",
+    summary="Verify each factual claim against the exact PDF passage(s) it cites",
+)
+@limiter.limit("20/minute")
+async def verify_turn_citations(
+    request: Request,
+    response: Response,
+    payload: CitationVerificationRequest,
+    verifier: CitationVerifier = Depends(get_citation_verifier),
+) -> CitationVerificationReport:
+    return await verifier.verify(
+        question=payload.question,
+        answer=payload.answer,
+        citations=payload.citations,
+        deterministic_only=payload.deterministic_only,
     )
