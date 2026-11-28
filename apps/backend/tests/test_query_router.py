@@ -84,7 +84,9 @@ def test_query_router_normalizes_structured_route():
         medicines=["Ibuprofeno"],
         intent="maximum_dose",
     )
-    assert llm.structured_calls == [(QueryRoute, {"method": "function_calling"})]
+    assert llm.structured_calls == [
+        (QueryRoute, {"method": "function_calling", "include_raw": True})
+    ]
 
 
 def test_query_router_replaces_snake_case_underscores_in_search_query():
