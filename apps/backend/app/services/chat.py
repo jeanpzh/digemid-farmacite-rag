@@ -9,11 +9,13 @@ from app.schemas.chat_events import (
     ChatEvent,
     CitationsAvailable,
     RetrievalStatusChanged,
+    SafetyTriageApplied,
     TextDelta,
     TurnMetricsReported,
 )
 from app.services.citations import build_citations
 from app.services.observability import stream_with_ttft
+from app.services.safety_triage import SafetyTriageService
 from app.services.turn_metrics import (
     PRICING_DATE,
     StageClock,
@@ -69,10 +71,12 @@ class ChatService:
         document_retriever: DocumentRetriever,
         context_formatter: ContextFormatter,
         answer_streamer: AnswerStreamer,
+        safety_triage: SafetyTriageService | None = None,
     ):
         self._document_retriever = document_retriever
         self._context_formatter = context_formatter
         self._answer_streamer = answer_streamer
+        self._safety_triage = safety_triage
 
     async def stream(self, messages: Sequence[BaseMessage]) -> AsyncIterator[ChatEvent]:
         question = str(messages[-1].content) if messages else ""
@@ -81,6 +85,27 @@ class ChatService:
         clock_token = current_clock.set(clock)
 
         try:
+            if self._safety_triage is not None:
+                decision = await self._safety_triage.evaluate(
+                    question,
+                    history=history,
+                )
+                if decision.level in ("urgent", "caution"):
+                    yield SafetyTriageApplied(
+                        level=decision.level,
+                        category=decision.category,
+                        title=decision.title or "",
+                        message=decision.message or "",
+                        reason=decision.reason,
+                        emergency_contacts=list(decision.emergency_contacts),
+                        decision_ms=decision.decision_ms,
+                    )
+                if decision.level == "urgent" and decision.response_text:
+                    clock.mark("first_token")
+                    yield TextDelta(text=decision.response_text)
+                    yield _build_turn_metrics(clock)
+                    return
+
             yield RetrievalStatusChanged(
                 phase="retrieval",
                 state="active",

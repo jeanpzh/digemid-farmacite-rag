@@ -51,7 +51,7 @@ class TextDelta(BaseModel):
 class ModelUsage(BaseModel):
     """Provider-reported token or request usage for one model call. None means unknown."""
 
-    stage: Literal["router", "answer", "rerank"]
+    stage: Literal["router", "answer", "rerank", "triage"]
     provider: str
     model: str
     input_tokens: int | None = Field(default=None, ge=0)
@@ -64,6 +64,18 @@ class ModelUsage(BaseModel):
         if data.get("requests") is None:
             data.pop("requests", None)
         return data
+
+
+class SafetyTriageApplied(BaseModel):
+    """Emitted when safety triage escalates or attaches a clinical caution (#10)."""
+
+    level: Literal["caution", "urgent"]
+    category: str
+    title: str
+    message: str
+    reason: str
+    emergency_contacts: list[dict[str, str]] = Field(default_factory=list)
+    decision_ms: float = 0.0
 
 
 class TurnMetricsReported(BaseModel):
@@ -85,6 +97,7 @@ class ConversationStarted(BaseModel):
 
 ChatEvent: TypeAlias = (
     ConversationStarted
+    | SafetyTriageApplied
     | RetrievalStatusChanged
     | CitationsAvailable
     | TextDelta
