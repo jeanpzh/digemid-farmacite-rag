@@ -1,0 +1,217 @@
+[
+  {
+    "case_id": "supported-single-diclofenaco-max-dose",
+    "category": "supported",
+    "question": "¿Cuál es la dosis máxima diaria del diclofenaco sódico 10 mg/g gel?",
+    "answer": "La dosis máxima diaria de diclofenaco sódico 10 mg/g gel es de 16 g de gel al día, equivalentes a 160 mg de diclofenaco sódico [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "diclo-p1",
+        "filename": "DICLOFENACO_SODICO_Gel.pdf",
+        "page": 1,
+        "excerpt": "DICLOFENACO SÓDICO 10mg/g Gel. Posología: Adultos y adolescentes a partir de 14 años: aplicar 3 a 4 veces al día. La dosis máxima diaria total es de 16 g de gel (160 mg de diclofenaco sódico)."
+      }
+    ],
+    "expected_verdicts": ["supported"]
+  },
+  {
+    "case_id": "supported-joint-multi-citation",
+    "category": "supported_joint",
+    "question": "¿Cómo se aplica clotrimazol 1% crema y qué contraindicaciones tiene?",
+    "answer": "El clotrimazol 1% crema está indicado para tinea pedis y está contraindicado en casos de hipersensibilidad a imidazoles [S1][S2].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "clot-p1",
+        "filename": "CLOTRIMAZOL_crema.pdf",
+        "page": 1,
+        "excerpt": "Indicaciones terapéuticas: Tratamiento tópico de tinea pedis (pie de atleta)."
+      },
+      {
+        "label": "S2",
+        "chunk_id": "clot-p2",
+        "filename": "CLOTRIMAZOL_crema.pdf",
+        "page": 2,
+        "excerpt": "3.3. Contraindicaciones: Hipersensibilidad al principio activo, a imidazoles en general o a alguno de los excipientes."
+      }
+    ],
+    "expected_verdicts": ["supported"]
+  },
+  {
+    "case_id": "wrong-page-ragas-blind-spot",
+    "category": "wrong_page",
+    "question": "¿Cuál es la dosis máxima diaria del diclofenaco sódico 10 mg/g gel?",
+    "answer": "La dosis máxima diaria total del diclofenaco sódico 10 mg/g gel es de 16 g al día [S2].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "diclo-p1",
+        "filename": "DICLOFENACO_SODICO_Gel.pdf",
+        "page": 1,
+        "excerpt": "Posología: La dosis máxima diaria total es de 16 g de gel, equivalente a 160 mg de diclofenaco sódico."
+      },
+      {
+        "label": "S2",
+        "chunk_id": "diclo-p2",
+        "filename": "DICLOFENACO_SODICO_Gel.pdf",
+        "page": 2,
+        "excerpt": "3.3. Contraindicaciones: Hipersensibilidad al principio activo o al ácido acetilsalicílico. No aplicar sobre heridas abiertas ni mucosas."
+      }
+    ],
+    "expected_verdicts": ["insufficient_evidence"],
+    "expected_suggested_label": "S1"
+  },
+  {
+    "case_id": "wrong-page-paracetamol-comida",
+    "category": "wrong_page",
+    "question": "¿Conviene tomar paracetamol 500 mg con o sin comida?",
+    "answer": "Para un alivio rápido del dolor, conviene tomar paracetamol 500 mg sin comida porque los alimentos retrasan su absorción [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "para-p1",
+        "filename": "PARACETAMOL500_Tableta.pdf",
+        "page": 1,
+        "excerpt": "Indicaciones terapéuticas: Alivio sintomático del dolor ocasional leve o moderado y estados febriles en adultos y adolescentes mayores de 12 años."
+      },
+      {
+        "label": "S2",
+        "chunk_id": "para-p2",
+        "filename": "PARACETAMOL500_Tableta.pdf",
+        "page": 2,
+        "excerpt": "Forma de administración: Para un alivio rápido del dolor, tómelo sin comida, ya que la toma concomitante con alimentos aumenta el tiempo de absorción."
+      }
+    ],
+    "expected_verdicts": ["insufficient_evidence"],
+    "expected_suggested_label": "S2"
+  },
+  {
+    "case_id": "contradicted-wrong-age-limit",
+    "category": "contradicted",
+    "question": "¿Se puede usar fexofenadina 120 mg en niños de 6 años?",
+    "answer": "Sí, la fexofenadina 120 mg está aprobada y recomendada en niños a partir de los 6 años [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "fexo-p1",
+        "filename": "Fexofenadina Clorhidrato 120mg Tableta Recubierta.pdf",
+        "page": 1,
+        "excerpt": "Posología: Adultos y niños a partir de 12 años: 120 mg una vez al día antes de una comida. No se ha estudiado la eficacia y seguridad en niños menores de 12 años."
+      }
+    ],
+    "expected_verdicts": ["contradicted"]
+  },
+  {
+    "case_id": "contradicted-wrong-salt-strength",
+    "category": "contradicted",
+    "question": "¿Qué concentración tiene el diclofenaco sódico en gel?",
+    "answer": "El diclofenaco sódico en gel contiene 23.2 mg/g de principio activo [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "diclo-p1",
+        "filename": "DICLOFENACO_SODICO_Gel.pdf",
+        "page": 1,
+        "excerpt": "Composición: Cada gramo de gel contiene 10 mg de diclofenaco sódico (10 mg/g)."
+      }
+    ],
+    "expected_verdicts": ["contradicted"]
+  },
+  {
+    "case_id": "contradicted-terbinafina-pediatrics",
+    "category": "contradicted",
+    "question": "¿Está recomendada la terbinafina 1% crema en menores de 18 años?",
+    "answer": "La terbinafina 1% crema está recomendada en niños y adolescentes menores de 18 años [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "terb-p1",
+        "filename": "TERBINAFINA_Crema.pdf",
+        "page": 1,
+        "excerpt": "Población pediátrica: No se recomienda el uso de terbinafina 1% crema en niños y adolescentes menores de 18 años debido a la experiencia limitada."
+      }
+    ],
+    "expected_verdicts": ["contradicted"]
+  },
+  {
+    "case_id": "insufficient-fabricated-warning",
+    "category": "insufficient_evidence",
+    "question": "¿Tiene interacciones el ambroxol 30 mg/5 mL?",
+    "answer": "El ambroxol 30 mg/5 mL está estrictamente prohibido en pacientes que consumen café o té verde [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "amb-p1",
+        "filename": "AMBROXOL 30.pdf",
+        "page": 1,
+        "excerpt": "Ambroxol 30 mg/5 mL solución oral está indicado para reducir la viscosidad de las secreciones mucosas y facilitar su expulsión. Puede tomarse con o sin comida."
+      }
+    ],
+    "expected_verdicts": ["insufficient_evidence"]
+  },
+  {
+    "case_id": "missing-citation-label",
+    "category": "missing_citation",
+    "question": "¿Cuál es el intervalo mínimo de ibuprofeno 200 mg?",
+    "answer": "En adultos se mantiene un intervalo mínimo de 4 horas entre dosis de 200 mg.",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "ibu-p1",
+        "filename": "IBUPROFENO_TabletaRecubierta.pdf",
+        "page": 1,
+        "excerpt": "El intervalo mínimo entre dosis es de 4 horas para 200 mg y de 6 horas para 400 mg."
+      }
+    ],
+    "expected_verdicts": ["missing_citation"]
+  },
+  {
+    "case_id": "unknown-citation-label",
+    "category": "unknown_citation",
+    "question": "¿Para qué sirve simeticona 240 mg?",
+    "answer": "La simeticona 240 mg cápsula blanda se usa para el alivio sintomático de los gases y la distensión abdominal [S9].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "sim-p1",
+        "filename": "SIMETICONA240_CAPSULA.pdf",
+        "page": 1,
+        "excerpt": "Simeticona 240 mg cápsula blanda: Alivio sintomático de los gases y distensión abdominal."
+      }
+    ],
+    "expected_verdicts": ["unknown_citation"]
+  },
+  {
+    "case_id": "mixed-supported-and-unsupported-two-claims",
+    "category": "mixed",
+    "question": "¿Cuál es la dosis de ibuprofeno 200 mg y cuándo requiere receta?",
+    "answer": "La dosis en adultos de ibuprofeno 200 mg es de 200 a 400 mg por vía oral hasta 3 veces al día [S1]. Además, requiere refrigeración constante a 4 grados centígrados [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "ibu-p1",
+        "filename": "IBUPROFENO_TabletaRecubierta.pdf",
+        "page": 1,
+        "excerpt": "Posología adultos: 200 a 400 mg por vía oral hasta un máximo de 3 veces al día si es necesario."
+      }
+    ],
+    "expected_verdicts": ["supported", "insufficient_evidence"]
+  },
+  {
+    "case_id": "supported-spanish-abbreviations",
+    "category": "supported",
+    "question": "¿Qué dosis de ambroxol 30 mg/5 mL se indica y por cuánto tiempo?",
+    "answer": "Ambroxol 30 mg/5 mL (p. ej. solución oral) debe reevaluarse si los síntomas persisten más de 5 días [S1].",
+    "citations": [
+      {
+        "label": "S1",
+        "chunk_id": "amb-p2",
+        "filename": "AMBROXOL 30.pdf",
+        "page": 2,
+        "excerpt": "Si el paciente no mejora o empeora después de 5 días de tratamiento con ambroxol 30 mg/5 mL solución oral, se debe evaluar la situación clínica."
+      }
+    ],
+    "expected_verdicts": ["supported"]
+  }
+]
