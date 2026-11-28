@@ -31,15 +31,35 @@ export const retrievalStatusSchema = z.object({
   label: z.string(),
 });
 
+export const modelUsageSchema = z.object({
+  stage: z.enum(["router", "answer"]),
+  provider: z.string(),
+  model: z.string(),
+  input_tokens: z.number().int().nonnegative().nullable().optional(),
+  output_tokens: z.number().int().nonnegative().nullable().optional(),
+});
+
+export const turnMetricsSchema = z.object({
+  durations_ms: z.record(z.string(), z.number()).default({}),
+  marks_ms: z.record(z.string(), z.number()).default({}),
+  usage: z.array(modelUsageSchema).default([]),
+  estimated_cost_usd: z.number().nullable().optional(),
+  pricing_date: z.string().nullable().optional(),
+});
+
 export type Citation = z.infer<typeof citationSchema>;
 export type RetrievalStatus = z.infer<typeof retrievalStatusSchema>;
+export type ModelUsage = z.infer<typeof modelUsageSchema>;
+export type TurnMetrics = z.infer<typeof turnMetricsSchema>;
 
 export type RagDataParts = {
   status: RetrievalStatus;
   citation: Citation;
+  metrics: TurnMetrics;
 };
 
 export const ragDataPartSchemas: UIDataPartSchemas = {
   "data-status": retrievalStatusSchema,
   "data-citation": citationSchema,
+  "data-metrics": turnMetricsSchema,
 };
