@@ -48,6 +48,26 @@ class TextDelta(BaseModel):
     text: str
 
 
+class ModelUsage(BaseModel):
+    """Provider-reported token usage for one model call. None means unknown."""
+
+    stage: Literal["router", "answer"]
+    provider: str
+    model: str
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+
+
+class TurnMetricsReported(BaseModel):
+    """Emitted once at the end of a turn (#12 per-answer cost and latency)."""
+
+    durations_ms: dict[str, float] = Field(default_factory=dict)
+    marks_ms: dict[str, float] = Field(default_factory=dict)
+    usage: list[ModelUsage] = Field(default_factory=list)
+    estimated_cost_usd: float | None = None
+    pricing_date: str | None = None
+
+
 class ConversationStarted(BaseModel):
     conversation_id: UUID
     title: str
@@ -56,5 +76,9 @@ class ConversationStarted(BaseModel):
 
 
 ChatEvent: TypeAlias = (
-    ConversationStarted | RetrievalStatusChanged | CitationsAvailable | TextDelta
+    ConversationStarted
+    | RetrievalStatusChanged
+    | CitationsAvailable
+    | TextDelta
+    | TurnMetricsReported
 )
