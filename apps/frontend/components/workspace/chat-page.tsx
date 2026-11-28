@@ -12,6 +12,10 @@ import {
 } from "@/components/workspace/markdown-citation-response";
 import { SourcesPanel } from "@/components/workspace/sources-panel";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
+import {
+  citationVerificationReportSchema,
+  type CitationVerificationState,
+} from "@/lib/validation/citation-verification";
 import type { Citation } from "@/lib/validation/rag-stream";
 import {
   turnEvaluationSchema,
@@ -45,8 +49,78 @@ function ConversationPage() {
   const [turnEvaluations, setTurnEvaluations] = useState<
     Record<string, TurnEvalState>
   >({});
+  const [citationVerifications, setCitationVerifications] = useState<
+    Record<string, CitationVerificationState>
+  >({});
   const evaluatedMessageIdsRef = useRef<Set<string>>(new Set());
+  const verifiedMessageIdsRef = useRef<Set<string>>(new Set());
   const citationTriggerRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    messages.forEach((message, index) => {
+      if (message.role !== "assistant") return;
+      if (verifiedMessageIdsRef.current.has(message.id)) return;
+      const isStreamingMessage = message.parts.some(
+        (part) => part.type === "text" && part.state === "streaming",
+      );
+      if (isStreamingMessage || isLoading) return;
+
+      const answer = getAssistantText(message.parts).trim();
+      const citations = getAssistantCitations(message.parts);
+      if (!answer || citations.length === 0) return;
+
+      const priorUserMessage = [...messages.slice(0, index)]
+        .reverse()
+        .find((item) => item.role === "user");
+      const question = priorUserMessage?.parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("")
+        .trim();
+      if (!question) return;
+
+      verifiedMessageIdsRef.current.add(message.id);
+      setCitationVerifications((prev) => ({
+        ...prev,
+        [message.id]: { status: "loading" },
+      }));
+
+      fetch("/api/v1/evaluations/verify-citations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          answer,
+          citations: citations.map((citation) => ({
+            label: citation.label,
+            chunk_id: citation.source.chunkId,
+            filename: citation.source.filename,
+            page: citation.location.page,
+            excerpt: citation.excerpt,
+          })),
+        }),
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return citationVerificationReportSchema.parse(await response.json());
+        })
+        .then((data) => {
+          setCitationVerifications((prev) => ({
+            ...prev,
+            [message.id]: { status: "ready", data },
+          }));
+        })
+        .catch(() => {
+          setCitationVerifications((prev) => ({
+            ...prev,
+            [message.id]: {
+              status: "error",
+              message: "No se pudo verificar las citas automáticamente",
+            },
+          }));
+        });
+    });
+  }, [isLoading, messages]);
 
   useEffect(() => {
     if (!ragasEnabled) return;
@@ -217,6 +291,7 @@ function ConversationPage() {
               <ChatMessageList
                 activeCitationId={selectedCitation?.citationId ?? null}
                 activeMessageId={selectedCitation?.messageId ?? null}
+                citationVerifications={citationVerifications}
                 error={error ? "No pudimos completar la consulta. Inténtelo nuevamente." : undefined}
                 messages={messages}
                 onCitationClick={selectCitation}

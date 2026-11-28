@@ -6,11 +6,14 @@ import {
   FileTextIcon,
 } from "@phosphor-icons/react";
 import {
+  AlertTriangleIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronRightIcon,
   ClockIcon,
   CoinsIcon,
+  HelpCircleIcon,
+  ShieldCheckIcon,
   XCircleIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -35,6 +38,7 @@ import {
   summarizeTurnMetrics,
 } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
+import type { CitationVerificationState, CitationVerdictKind } from "@/lib/validation/citation-verification";
 import type { Citation, RetrievalStatus, TurnMetrics } from "@/lib/validation/rag-stream";
 import type { TurnEvalState } from "@/lib/validation/ragas";
 import { getCitationDocumentType } from "@/lib/workspace-view-model";
@@ -42,6 +46,7 @@ import { getCitationDocumentType } from "@/lib/workspace-view-model";
 export function ChatMessageList({
   activeCitationId,
   activeMessageId,
+  citationVerifications,
   error,
   messages,
   onCitationClick,
@@ -51,6 +56,7 @@ export function ChatMessageList({
 }: {
   activeCitationId: string | null;
   activeMessageId: string | null;
+  citationVerifications?: Record<string, CitationVerificationState>;
   error?: string;
   messages: ChatMessage[];
   onCitationClick: (
@@ -105,6 +111,7 @@ export function ChatMessageList({
                 <AssistantParts
                   activeCitationId={activeCitationId}
                   active={activeMessageId === message.id}
+                  citationVerification={citationVerifications?.[message.id]}
                   evaluation={turnEvaluations?.[message.id]}
                   message={message}
                   isRetrieving={retrievalStatus?.state === "active"}
@@ -159,6 +166,7 @@ export function ChatMessageList({
 function AssistantParts({
   active,
   activeCitationId,
+  citationVerification,
   evaluation,
   message,
   isRetrieving,
@@ -166,6 +174,7 @@ function AssistantParts({
 }: {
   active: boolean;
   activeCitationId: string | null;
+  citationVerification?: CitationVerificationState;
   evaluation?: TurnEvalState;
   isRetrieving: boolean;
   message: ChatMessage;
@@ -207,6 +216,14 @@ function AssistantParts({
         text={text}
       />
       {!isStreaming && metrics ? <TurnMetricsBar metrics={metrics} /> : null}
+      {!isStreaming && citationVerification ? (
+        <CitationVerificationBadge
+          citations={citations}
+          messageId={message.id}
+          onCitationClick={onCitationClick}
+          verification={citationVerification}
+        />
+      ) : null}
       {evaluation ? <TurnEvaluationBadge evaluation={evaluation} /> : null}
       {!isStreaming && citations.length ? (
         <CitationSummary
@@ -329,6 +346,216 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
               </span>
             </div>
           </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const VERDICT_META: Record<
+  CitationVerdictKind,
+  { label: string; badgeClass: string }
+> = {
+  supported: {
+    label: "Respaldada",
+    badgeClass:
+      "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+  contradicted: {
+    label: "Contradice la cita",
+    badgeClass:
+      "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  },
+  insufficient_evidence: {
+    label: "Sin soporte en la página citada",
+    badgeClass:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
+  missing_citation: {
+    label: "Sin etiqueta de cita",
+    badgeClass:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
+  unknown_citation: {
+    label: "Cita inexistente",
+    badgeClass:
+      "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  },
+  unchecked: {
+    label: "Sin verificar",
+    badgeClass: "border-border bg-muted text-muted-foreground",
+  },
+};
+
+function CitationVerificationBadge({
+  citations,
+  messageId,
+  onCitationClick,
+  verification,
+}: {
+  citations: Citation[];
+  messageId: string;
+  onCitationClick: (
+    citation: Citation,
+    citations: Citation[],
+    messageId: string,
+  ) => void;
+  verification: CitationVerificationState;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (verification.status === "loading") {
+    return (
+      <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+        <span className="size-1.5 animate-pulse rounded-full bg-brand-accent" />
+        Verificando cada afirmación contra su página citada…
+      </div>
+    );
+  }
+
+  if (verification.status === "error") {
+    return (
+      <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+        <HelpCircleIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        {verification.message}
+      </div>
+    );
+  }
+
+  const report = verification.data;
+  if (report.claims.length === 0) return null;
+
+  const hasFlags = report.flagged_count > 0;
+  const hasUnchecked = report.unchecked_count > 0;
+  const citationByLabel = new Map(citations.map((c) => [c.label, c]));
+  const precisionPct =
+    report.attribution_precision != null
+      ? `${Math.round(report.attribution_precision * 100)}%`
+      : null;
+
+  return (
+    <div
+      className={cn(
+        "rounded-xl border bg-card/80",
+        hasFlags ? "border-amber-500/40" : "border-border",
+      )}
+    >
+      <button
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-muted/60"
+        onClick={() => setExpanded((prev) => !prev)}
+        type="button"
+      >
+        <span className="flex flex-wrap items-center gap-2 font-medium text-foreground">
+          {hasFlags ? (
+            <AlertTriangleIcon
+              className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+              aria-hidden="true"
+            />
+          ) : (
+            <ShieldCheckIcon
+              className="size-3.5 shrink-0 text-emerald-700 dark:text-emerald-400"
+              aria-hidden="true"
+            />
+          )}
+          <span>
+            {hasFlags
+              ? `${report.flagged_count} ${report.flagged_count === 1 ? "afirmación requiere" : "afirmaciones requieren"} revisión de cita`
+              : "Citas verificadas por afirmación"}
+          </span>
+          <span aria-hidden="true" className="text-border">·</span>
+          <span className="text-muted-foreground">
+            {report.supported_count}/{report.claims.length} respaldadas
+          </span>
+          {precisionPct ? (
+            <>
+              <span aria-hidden="true" className="text-border">·</span>
+              <span className="font-mono text-muted-foreground">
+                Atribución {precisionPct}
+              </span>
+            </>
+          ) : null}
+          {hasUnchecked ? (
+            <>
+              <span aria-hidden="true" className="text-border">·</span>
+              <span className="text-muted-foreground">
+                {report.unchecked_count} sin verificar
+              </span>
+            </>
+          ) : null}
+        </span>
+        {expanded ? (
+          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        ) : (
+          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        )}
+      </button>
+
+      {expanded ? (
+        <div className="space-y-2.5 border-t border-border px-3.5 py-3">
+          {report.claims.map((claim, idx) => {
+            const meta = VERDICT_META[claim.verdict];
+            const suggestedCitation = claim.suggested_label
+              ? citationByLabel.get(claim.suggested_label)
+              : undefined;
+            return (
+              <div
+                className="space-y-1 rounded-lg border border-border/70 bg-background/70 p-2.5 text-xs"
+                key={`claim-verdict-${idx}-${claim.start}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={cn(
+                      "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold",
+                      meta.badgeClass,
+                    )}
+                  >
+                    {meta.label}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {claim.cited_labels.map((label) => {
+                      const target = citationByLabel.get(label);
+                      return target ? (
+                        <button
+                          className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-foreground transition-colors hover:bg-muted"
+                          key={label}
+                          onClick={() => onCitationClick(target, citations, messageId)}
+                          type="button"
+                        >
+                          [{label}] p.{target.location.page}
+                        </button>
+                      ) : (
+                        <span
+                          className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[10px] text-rose-700 dark:text-rose-300"
+                          key={label}
+                        >
+                          [{label}]
+                        </span>
+                      );
+                    })}
+                    {suggestedCitation ? (
+                      <button
+                        className="rounded border border-brand-accent/40 bg-brand-accent/10 px-1.5 py-0.5 font-mono text-[10px] text-foreground transition-colors hover:bg-brand-accent/20"
+                        onClick={() =>
+                          onCitationClick(suggestedCitation, citations, messageId)
+                        }
+                        type="button"
+                      >
+                        Posible fuente: [{suggestedCitation.label}] p.
+                        {suggestedCitation.location.page}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <p className="font-medium text-foreground">{claim.claim}</p>
+                <p className="text-[11px] text-muted-foreground">{claim.reason}</p>
+              </div>
+            );
+          })}
+          <p className="font-mono text-[10px] text-muted-foreground">
+            Verificado en {formatDurationMs(report.latency_ms)}
+            {report.judge_model ? ` · ${report.judge_model}` : ""}
+          </p>
         </div>
       ) : null}
     </div>
