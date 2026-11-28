@@ -21,7 +21,14 @@ const modelLabels = {
   router: "Enrutador de consultas",
   embeddings: "Modelo de embeddings",
   judge: "Juez RAGAS",
+  reranker: "Reranker",
 } as const;
+
+const retrievalModeLabels: Record<string, string> = {
+  vector: "Vectorial",
+  hybrid: "Híbrido (RRF)",
+  hybrid_rerank: "Híbrido + Rerank",
+};
 
 const providerLabels: Record<string, string> = {
   bedrock: "Amazon Bedrock",
@@ -159,16 +166,19 @@ export function SettingsPage() {
 function PipelineDetails({ pipeline }: { pipeline: Pipeline }) {
   const { retrieval } = pipeline;
   const retrievalRows = [
-    ["Distancia máxima", retrieval.max_distance],
-    ["Resultados mínimos", retrieval.min_results],
-    ["Límite de consultas de expansión", retrieval.expansion_max_queries],
+    ["Modo de recuperación", retrievalModeLabels[retrieval.retrieval_mode] ?? retrieval.retrieval_mode],
+    ["Distancia máxima", formatNumber.format(retrieval.max_distance)],
+    ["Resultados mínimos", formatNumber.format(retrieval.min_results)],
+    ["Límite de consultas de expansión", formatNumber.format(retrieval.expansion_max_queries)],
   ] as const;
 
   return (
     <>
       <dl className="mt-4 divide-y divide-border">
         {Object.entries(modelLabels).map(([key, label]) => {
-          const { model, provider } = pipeline[key as keyof typeof modelLabels];
+          const entry = pipeline[key as keyof typeof modelLabels];
+          if (!entry) return null;
+          const { model, provider } = entry;
 
           return (
             <div className="grid gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4" key={key}>
@@ -186,11 +196,11 @@ function PipelineDetails({ pipeline }: { pipeline: Pipeline }) {
           Recuperación
           <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground group-open:rotate-180" />
         </summary>
-        <dl className="grid gap-3 border-t border-border p-3 sm:grid-cols-3">
+        <dl className="grid gap-3 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
           {retrievalRows.map(([label, value]) => (
             <div key={label}>
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="mt-1 font-mono text-sm">{formatNumber.format(value)}</dd>
+              <dd className="mt-1 font-mono text-sm">{value}</dd>
             </div>
           ))}
         </dl>

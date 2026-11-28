@@ -38,10 +38,14 @@ class VectorRetriever:
         )
 
     async def retrieve_with_scores(
-        self, queries: Sequence[str]
+        self,
+        queries: Sequence[str],
+        *,
+        k: int | None = None,
     ) -> list[tuple[Document, float]]:
         if not queries:
             return []
+        limit = k or self.k
 
         embeddings = getattr(self.vector_store, "embeddings", None)
         search_by_vector = getattr(
@@ -51,7 +55,8 @@ class VectorRetriever:
         )
         embed_documents = getattr(embeddings, "aembed_documents", None)
         if embeddings is None or search_by_vector is None or embed_documents is None:
-            return await self._retrieve_without_batching(queries)
+            raw = await self._retrieve_without_batching(queries, k=limit)
+            return await self.filter_published(raw)
 
         with stage_if_active("embedding"):
             query_embeddings = await _embed_queries(
@@ -65,7 +70,7 @@ class VectorRetriever:
                         vector_store=self.vector_store,
                         embedding=embedding,
                         query=query,
-                        k=self.k,
+                        k=limit,
                         collection=self.collection,
                         query_index=index,
                     )
@@ -74,19 +79,23 @@ class VectorRetriever:
                     )
                 )
             )
-        return [item for result in results for item in result]
+        flattened = [item for result in results for item in result]
+        return await self.filter_published(flattened)
 
     async def _retrieve_without_batching(
         self,
         queries: Sequence[str],
+        *,
+        k: int | None = None,
     ) -> list[tuple[Document, float]]:
+        limit = k or self.k
         with stage_if_active("pgvector"):
             results = await asyncio.gather(
                 *(
                     _search_by_text(
                         vector_store=self.vector_store,
                         query=query,
-                        k=self.k,
+                        k=limit,
                         collection=self.collection,
                         query_index=index,
                     )
@@ -94,6 +103,41 @@ class VectorRetriever:
                 )
             )
         return [item for result in results for item in result]
+
+    async def _ensure_published_cache(self) -> set[str] | None:
+        if self.metadata_engine is None:
+            return None
+        now = time.monotonic()
+        if self.metadata_cache_ttl_seconds > 0:
+            if self._collection_cache_expires_at <= now:
+                collection_rows = await asyncio.to_thread(
+                    self._load_collection_metadata
+                )
+                expires_at = time.monotonic() + self.metadata_cache_ttl_seconds
+                self._metadata_cache = {
+                    doc_hash: (expires_at, row)
+                    for doc_hash, row in collection_rows.items()
+                }
+                self._collection_cache_expires_at = expires_at
+            return set(self._metadata_cache.keys())
+        collection_rows = await asyncio.to_thread(self._load_collection_metadata)
+        return set(collection_rows.keys())
+
+    async def filter_published(
+        self, results: list[tuple[Document, float]]
+    ) -> list[tuple[Document, float]]:
+        """Exclude review/archived chunks using the published-document set."""
+        if not results or self.metadata_engine is None:
+            return results
+        published_hashes = await self._ensure_published_cache()
+        if published_hashes is None:
+            return results
+        return [
+            (doc, score)
+            for doc, score in results
+            if not doc.metadata.get("doc_hash")
+            or str(doc.metadata["doc_hash"]) in published_hashes
+        ]
 
     async def enrich_documents(self, documents):
         if not documents or self.metadata_engine is None:

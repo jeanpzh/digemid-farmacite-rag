@@ -24,7 +24,7 @@ from app.services.golden_evaluation import (
     summarize_evaluation,
 )
 from app.services.ragas_evaluator import RagasEvaluator
-from app.settings import settings
+from app.settings import RetrievalMode, settings
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,9 @@ async def run_evaluation(
     dataset_path: Path = DEFAULT_DATASET_PATH,
     run_name: str | None = None,
     limit: int | None = None,
+    retrieval_mode: RetrievalMode | None = None,
 ) -> int:
+    effective_mode: RetrievalMode = retrieval_mode or settings.retrieval_mode
     cases: list[dict[str, Any]] = load_cases(dataset_path)
     if limit is not None:
         cases = cases[:limit]
@@ -75,6 +77,7 @@ async def run_evaluation(
             router_model=router_model,
             vector_store=vector_store,
             metadata_engine=metadata_engine,
+            retrieval_mode=effective_mode,
         )
         evaluator = RagasEvaluator(
             judge_model=judge_model,
@@ -117,10 +120,16 @@ async def run_evaluation(
             "sample_count": len(result_payloads),
             **summarize_evaluation(result_payloads),
             "metadata": {
+                "retrieval_mode": effective_mode,
                 "retrieval_max_distance": settings.retrieval_max_distance,
                 "retrieval_min_results": settings.retrieval_min_results,
                 "retrieval_max_results": settings.retrieval_max_results,
                 "retrieval_expansion_max_queries": settings.retrieval_expansion_max_queries,
+                "hybrid_rrf_k": settings.hybrid_rrf_k,
+                "hybrid_candidate_limit": settings.hybrid_candidate_limit,
+                "reranker_model": settings.reranker_model if effective_mode == "hybrid_rerank" else None,
+                "reranker_region": settings.reranker_region if effective_mode == "hybrid_rerank" else None,
+                "reranker_shortlist_size": settings.reranker_shortlist_size if effective_mode == "hybrid_rerank" else None,
             },
         }
         run_id = store.save_run(run_payload, result_payloads)
@@ -151,12 +160,19 @@ def main() -> None:
     parser.add_argument("--name", default=None, help="Label for this evaluation run")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET_PATH)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--retrieval-mode",
+        choices=("vector", "hybrid", "hybrid_rerank"),
+        default=None,
+        help="Override RETRIEVAL_MODE for ablation runs",
+    )
     args = parser.parse_args()
     asyncio.run(
         run_evaluation(
             dataset_path=args.dataset,
             run_name=args.name,
             limit=args.limit,
+            retrieval_mode=args.retrieval_mode,
         )
     )
 

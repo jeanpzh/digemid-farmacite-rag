@@ -67,6 +67,7 @@ export function PipelineTest({
 
     const data = new FormData(event.currentTarget);
     const candidate = {
+      retrieval_mode: String(data.get("retrieval_mode") || active.retrieval_mode),
       max_distance: Number(data.get("max_distance")),
       min_results: Number(data.get("min_results")),
       expansion_max_queries: Number(data.get("expansion_max_queries")),
@@ -146,8 +147,20 @@ export function PipelineTest({
         onReset={() => setState({ status: "idle" })}
         onSubmit={runTest}
       >
-        <fieldset className="grid min-w-0 gap-3 sm:grid-cols-3" disabled={running}>
+        <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4" disabled={running}>
           <legend className="sr-only">Ajustes de recuperación para la prueba</legend>
+          <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
+            Modo de recuperación
+            <select
+              className="h-9 rounded-md border border-input bg-background px-3 font-mono text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              defaultValue={active.retrieval_mode}
+              name="retrieval_mode"
+            >
+              <option value="vector">Vectorial</option>
+              <option value="hybrid">Híbrido (RRF)</option>
+              <option value="hybrid_rerank">Híbrido + Rerank</option>
+            </select>
+          </label>
           {fields.map(({ key, label, min, step }) => (
             <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium" key={key}>
               {label}
