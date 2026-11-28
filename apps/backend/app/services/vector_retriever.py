@@ -8,6 +8,7 @@ from langsmith import traceable
 from sqlalchemy import select
 
 from app.models.document import Document as SourceDocument
+from app.services.turn_metrics import stage_if_active
 from app.settings import settings
 
 class VectorRetriever:
@@ -52,48 +53,56 @@ class VectorRetriever:
         if embeddings is None or search_by_vector is None or embed_documents is None:
             return await self._retrieve_without_batching(queries)
 
-        query_embeddings = await _embed_queries(
-            embeddings=embeddings,
-            queries=queries,
-        )
-        results = await asyncio.gather(
-            *(
-                _search_by_vector(
-                    vector_store=self.vector_store,
-                    embedding=embedding,
-                    query=query,
-                    k=self.k,
-                    collection=self.collection,
-                    query_index=index,
-                )
-                for index, (query, embedding) in enumerate(
-                    zip(queries, query_embeddings, strict=True)
+        with stage_if_active("embedding"):
+            query_embeddings = await _embed_queries(
+                embeddings=embeddings,
+                queries=queries,
+            )
+        with stage_if_active("pgvector"):
+            results = await asyncio.gather(
+                *(
+                    _search_by_vector(
+                        vector_store=self.vector_store,
+                        embedding=embedding,
+                        query=query,
+                        k=self.k,
+                        collection=self.collection,
+                        query_index=index,
+                    )
+                    for index, (query, embedding) in enumerate(
+                        zip(queries, query_embeddings, strict=True)
+                    )
                 )
             )
-        )
         return [item for result in results for item in result]
 
     async def _retrieve_without_batching(
         self,
         queries: Sequence[str],
     ) -> list[tuple[Document, float]]:
-        results = await asyncio.gather(
-            *(
-                _search_by_text(
-                    vector_store=self.vector_store,
-                    query=query,
-                    k=self.k,
-                    collection=self.collection,
-                    query_index=index,
+        with stage_if_active("pgvector"):
+            results = await asyncio.gather(
+                *(
+                    _search_by_text(
+                        vector_store=self.vector_store,
+                        query=query,
+                        k=self.k,
+                        collection=self.collection,
+                        query_index=index,
+                    )
+                    for index, query in enumerate(queries)
                 )
-                for index, query in enumerate(queries)
             )
-        )
         return [item for result in results for item in result]
 
     async def enrich_documents(self, documents):
         if not documents or self.metadata_engine is None:
             return documents
+
+        with stage_if_active("enrich"):
+            return await self._enrich_documents_inner(documents)
+
+    async def _enrich_documents_inner(self, documents):
 
         doc_hashes = {
             str(document.metadata["doc_hash"])

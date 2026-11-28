@@ -9,6 +9,7 @@ from app.schemas.chat_events import (
     ConversationStarted,
     RetrievalStatusChanged,
     TextDelta,
+    TurnMetricsReported,
 )
 from app.schemas.rag_stream import (
     CitationEvent,
@@ -21,6 +22,7 @@ from app.schemas.rag_stream import (
     TextDeltaEvent,
     TextEndEvent,
     TextStartEvent,
+    TurnMetricsEvent,
     encode_event,
 )
 
@@ -90,6 +92,10 @@ class VercelAIStream:
                         yield encode_event(TextStartEvent(id=text_id))
                     yield encode_event(
                         TextDeltaEvent(id=text_id, delta=event.text)
+                    )
+                elif isinstance(event, TurnMetricsReported):
+                    yield encode_event(
+                        TurnMetricsEvent(data=event.model_dump(mode="json"))
                     )
                 else:
                     raise TypeError(f"Unsupported chat event: {type(event)!r}")

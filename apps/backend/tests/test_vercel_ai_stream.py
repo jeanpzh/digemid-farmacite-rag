@@ -136,3 +136,34 @@ def _payload(chunk: str) -> dict:
 
 async def _collect(stream):
     return [chunk async for chunk in stream]
+
+
+def test_vercel_ai_stream_encodes_turn_metrics_as_data_part():
+    from app.schemas.chat_events import ModelUsage, TurnMetricsReported
+
+    async def events():
+        yield TextDelta(text="respuesta")
+        yield TurnMetricsReported(
+            durations_ms={"retrieval": 812.5},
+            marks_ms={"first_token": 1020.0},
+            usage=[ModelUsage(stage="answer", provider="bedrock", model="m", input_tokens=10, output_tokens=None)],
+            estimated_cost_usd=None,
+        )
+
+    chunks = asyncio.run(_collect(VercelAIStream(events()).stream()))
+    metrics = [_payload(c) for c in chunks if '"data-metrics"' in c]
+
+    assert metrics == [
+        {
+            "type": "data-metrics",
+            "data": {
+                "durations_ms": {"retrieval": 812.5},
+                "marks_ms": {"first_token": 1020.0},
+                "usage": [
+                    {"stage": "answer", "provider": "bedrock", "model": "m", "input_tokens": 10, "output_tokens": None}
+                ],
+                "estimated_cost_usd": None,
+                "pricing_date": None,
+            },
+        }
+    ]

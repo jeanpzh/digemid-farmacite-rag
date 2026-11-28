@@ -8,6 +8,13 @@ from langsmith import traceable
 from pydantic import BaseModel, Field
 
 from app.configs.prompts import QUERY_ROUTER_PROMPT
+from app.schemas.chat_events import ModelUsage
+from app.services.turn_metrics import (
+    current_clock,
+    extract_token_usage,
+    infer_model_identity,
+    stage_if_active,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +89,7 @@ class QueryRouter:
             self._structured_model = self.model.with_structured_output(
                 QueryRoute,
                 method=method,
+                include_raw=True,
                 **kwargs,
             )
         return self._structured_model
@@ -93,14 +101,38 @@ class QueryRouter:
             return QueryRoute(search_query="", medicines=[], intent="general")
 
         try:
-            prompt_value = await self.prompt.ainvoke(
-                {
-                    "question": fallback,
-                    "history": history.strip() or "(sin historial)",
-                }
-            )
-            result = await self._get_structured_model().ainvoke(prompt_value)
-            return _normalize_route(result, fallback)
+            with stage_if_active("router"):
+                prompt_value = await self.prompt.ainvoke(
+                    {
+                        "question": fallback,
+                        "history": history.strip() or "(sin historial)",
+                    }
+                )
+                result = await self._get_structured_model().ainvoke(prompt_value)
+
+            raw_message = None
+            parsed = result
+            if isinstance(result, dict) and "parsed" in result and "raw" in result:
+                raw_message = result.get("raw")
+                if result.get("parsing_error") is not None and result.get("parsed") is None:
+                    raise result["parsing_error"]
+                parsed = result["parsed"]
+
+            clock = current_clock.get()
+            if clock is not None:
+                provider, model_name = infer_model_identity(self.model)
+                input_tokens, output_tokens = extract_token_usage(raw_message)
+                clock.record_usage(
+                    ModelUsage(
+                        stage="router",
+                        provider=provider,
+                        model=model_name,
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                    )
+                )
+
+            return _normalize_route(parsed, fallback)
         except Exception:
             logger.warning(
                 "QueryRouter failed; falling back to original question",

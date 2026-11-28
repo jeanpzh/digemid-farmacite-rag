@@ -2,7 +2,7 @@
 
 import { CitationPart } from "@/components/workspace/citation-part";
 import type { ChatMessage } from "@/components/workspace/workspace-provider";
-import type { Citation } from "@/lib/validation/rag-stream";
+import type { Citation, TurnMetrics } from "@/lib/validation/rag-stream";
 import {
   citationLabelFromHref,
   citationRemarkPlugin,
@@ -90,4 +90,16 @@ export function getAssistantCitations(parts: ChatMessage["parts"]) {
     citations.set(citationPart.data.label, citationPart.data);
   }
   return [...citations.values()];
+}
+
+export function getAssistantMetrics(
+  parts: ChatMessage["parts"],
+): TurnMetrics | null {
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part.type === "data-metrics") {
+      return part.data;
+    }
+  }
+  return null;
 }

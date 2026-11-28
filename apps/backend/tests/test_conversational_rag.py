@@ -6,6 +6,7 @@ from app.schemas.chat_events import (
     CitationsAvailable,
     RetrievalStatusChanged,
     TextDelta,
+    TurnMetricsReported,
 )
 
 from app.services.context_builder import ContextBuilder
@@ -96,7 +97,11 @@ def test_chat_service_uses_history_for_queries_and_answers():
 
     chunks = asyncio.run(_collect(service.stream(messages)))
 
-    assert chunks[-1] == TextDelta(text="respuesta")
+    assert chunks[-2] == TextDelta(text="respuesta")
+    assert isinstance(chunks[-1], TurnMetricsReported)
+    assert "retrieval" in chunks[-1].durations_ms
+    assert "generation" in chunks[-1].durations_ms
+    assert "first_token" in chunks[-1].marks_ms
     assert captured["retriever_input"] == (
         "¿Cuáles son sus funciones?",
         "Usuario: ¿Qué es DIGEMID?\nAsistente: Es una autoridad sanitaria.",
@@ -182,9 +187,11 @@ def test_chat_service_returns_deterministic_answer_when_retrieval_is_empty():
     assert isinstance(chunks[1], RetrievalStatusChanged)
     assert chunks[1].label == "Sin evidencia suficiente"
     assert not any(isinstance(chunk, CitationsAvailable) for chunk in chunks)
-    assert chunks[-1] == TextDelta(
+    assert chunks[-2] == TextDelta(
         text="No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta."
     )
+    assert isinstance(chunks[-1], TurnMetricsReported)
+    assert "retrieval" in chunks[-1].durations_ms
 
 
 def test_chat_service_does_not_build_context_without_documents():

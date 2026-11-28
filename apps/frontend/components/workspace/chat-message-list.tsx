@@ -5,12 +5,20 @@ import {
   CheckCircleIcon,
   FileTextIcon,
 } from "@phosphor-icons/react";
-import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, XCircleIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  CoinsIcon,
+  XCircleIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import type { ChatMessage } from "@/components/workspace/workspace-provider";
 import {
   getAssistantCitations,
+  getAssistantMetrics,
   getAssistantText,
   MarkdownCitationResponse,
 } from "@/components/workspace/markdown-citation-response";
@@ -21,9 +29,13 @@ import {
 } from "@/components/ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningTrigger } from "@/components/ai-elements/reasoning";
+import {
+  formatCostUsd,
+  formatDurationMs,
+  summarizeTurnMetrics,
+} from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
-import type { RetrievalStatus } from "@/lib/validation/rag-stream";
-import type { Citation } from "@/lib/validation/rag-stream";
+import type { Citation, RetrievalStatus, TurnMetrics } from "@/lib/validation/rag-stream";
 import type { TurnEvalState } from "@/lib/validation/ragas";
 import { getCitationDocumentType } from "@/lib/workspace-view-model";
 
@@ -164,6 +176,7 @@ function AssistantParts({
   ) => void;
 }) {
   const citations = getAssistantCitations(message.parts);
+  const metrics = getAssistantMetrics(message.parts);
   const text = getAssistantText(message.parts);
   const isStreaming = message.parts.some(
     (part) => part.type === "text" && part.state === "streaming",
@@ -193,6 +206,7 @@ function AssistantParts({
         messageId={message.id}
         text={text}
       />
+      {!isStreaming && metrics ? <TurnMetricsBar metrics={metrics} /> : null}
       {evaluation ? <TurnEvaluationBadge evaluation={evaluation} /> : null}
       {!isStreaming && citations.length ? (
         <CitationSummary
@@ -201,6 +215,115 @@ function AssistantParts({
           messageId={message.id}
           onCitationClick={onCitationClick}
         />
+      ) : null}
+    </div>
+  );
+}
+
+function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
+  const [expanded, setExpanded] = useState(false);
+  const summary = summarizeTurnMetrics(metrics);
+
+  return (
+    <div className="rounded-xl border border-border bg-card/70">
+      <button
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-xs transition-colors hover:bg-muted/60"
+        onClick={() => setExpanded((prev) => !prev)}
+        type="button"
+      >
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
+          <span className="inline-flex items-center gap-1 font-medium text-foreground">
+            <ClockIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            TTFT <strong className="font-mono">{formatDurationMs(summary.firstTokenMs)}</strong>
+          </span>
+          <span aria-hidden="true" className="text-border">·</span>
+          <span>
+            Total <strong className="font-mono text-foreground">{formatDurationMs(summary.totalMs)}</strong>
+          </span>
+          {summary.totalTokens != null ? (
+            <>
+              <span aria-hidden="true" className="text-border">·</span>
+              <span className="font-mono">{summary.totalTokens.toLocaleString("es-PE")} tok</span>
+            </>
+          ) : null}
+          <span aria-hidden="true" className="text-border">·</span>
+          <span className="inline-flex items-center gap-1">
+            <CoinsIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <strong className="font-mono text-foreground">
+              {formatCostUsd(metrics.estimated_cost_usd)}
+            </strong>
+          </span>
+        </span>
+        {expanded ? (
+          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        ) : (
+          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        )}
+      </button>
+
+      {expanded ? (
+        <div className="grid grid-cols-1 gap-4 border-t border-border px-3.5 py-3 text-xs sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              Latencia por etapa
+            </p>
+            <dl className="space-y-1">
+              {summary.stageRows.map((row) => (
+                <div className="flex items-center justify-between gap-2" key={row.key}>
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  <dd className="font-mono font-medium text-foreground">
+                    {formatDurationMs(row.ms)}
+                  </dd>
+                </div>
+              ))}
+              {summary.firstTokenMs != null ? (
+                <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1">
+                  <dt className="text-muted-foreground">Primer token (TTFT)</dt>
+                  <dd className="font-mono font-medium text-foreground">
+                    {formatDurationMs(summary.firstTokenMs)}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              Tokens y costo estimado
+            </p>
+            {metrics.usage.length > 0 ? (
+              <ul className="space-y-1.5">
+                {metrics.usage.map((item, idx) => (
+                  <li
+                    className="flex items-center justify-between gap-2"
+                    key={`${item.stage}-${idx}`}
+                  >
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      <span className="font-medium text-foreground">
+                        {item.stage === "router" ? "Enrutador" : "Respuesta"}
+                      </span>{" "}
+                      <span className="font-mono text-[10px]">({item.model})</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] text-foreground">
+                      {item.input_tokens ?? "—"} in / {item.output_tokens ?? "—"} out
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground">Sin llamadas a modelos registradas.</p>
+            )}
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1">
+              <span className="text-muted-foreground">
+                Costo estimado{metrics.pricing_date ? ` (${metrics.pricing_date})` : ""}
+              </span>
+              <span className="font-mono font-semibold text-foreground">
+                {formatCostUsd(metrics.estimated_cost_usd)}
+              </span>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
