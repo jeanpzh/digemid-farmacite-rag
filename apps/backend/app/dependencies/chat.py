@@ -6,6 +6,7 @@ from app.services.query_generator import QueryGenerator
 from app.services.query_router import QueryRouter
 from app.services.reranker import BedrockReranker
 from app.services.response_generator import ResponseGenerator
+from app.services.safety_triage import SafetyTriageService
 from app.services.vector_retriever import VectorRetriever
 from app.settings import RetrievalMode, settings
 
@@ -73,4 +74,5 @@ def create_chat_service(
         context_formatter=ContextBuilder(),
         document_retriever=retriever,
         answer_streamer=response_generator,
+        safety_triage=SafetyTriageService(classifier_model=effective_router_model),
     )

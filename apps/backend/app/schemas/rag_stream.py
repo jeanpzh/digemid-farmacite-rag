@@ -84,6 +84,11 @@ class TurnMetricsEvent(BaseModel):
     data: dict
 
 
+class SafetyTriageEvent(BaseModel):
+    type: Literal["data-safety"] = "data-safety"
+    data: dict
+
+
 class TextStartEvent(BaseModel):
     type: Literal["text-start"] = "text-start"
     id: str
@@ -119,6 +124,7 @@ class FinishEvent(BaseModel):
 StreamEvent = (
     StartEvent
     | RetrievalStatusEvent
+    | SafetyTriageEvent
     | CitationEvent
     | TurnMetricsEvent
     | TextStartEvent
