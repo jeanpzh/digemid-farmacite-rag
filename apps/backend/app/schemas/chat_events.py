@@ -1,7 +1,7 @@
 from typing import Literal, TypeAlias
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, Field, model_serializer, model_validator
 
 
 class CitationSource(BaseModel):
@@ -49,13 +49,21 @@ class TextDelta(BaseModel):
 
 
 class ModelUsage(BaseModel):
-    """Provider-reported token usage for one model call. None means unknown."""
+    """Provider-reported token or request usage for one model call. None means unknown."""
 
-    stage: Literal["router", "answer"]
+    stage: Literal["router", "answer", "rerank"]
     provider: str
     model: str
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
+    requests: int | None = Field(default=None, ge=0)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        data = handler(self)
+        if data.get("requests") is None:
+            data.pop("requests", None)
+        return data
 
 
 class TurnMetricsReported(BaseModel):

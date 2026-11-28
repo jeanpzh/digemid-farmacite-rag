@@ -4,7 +4,10 @@ const STAGE_ORDER = [
   "router",
   "embedding",
   "pgvector",
+  "lexical",
+  "fusion",
   "enrich",
+  "rerank",
   "retrieval",
   "generation",
 ] as const;
@@ -13,7 +16,10 @@ const STAGE_LABELS: Record<string, string> = {
   router: "Enrutador LLM",
   embedding: "Embeddings",
   pgvector: "Búsqueda vectorial",
+  lexical: "Búsqueda léxica",
+  fusion: "Fusión RRF",
   enrich: "Metadatos",
+  rerank: "Reranking",
   retrieval: "Recuperación total",
   generation: "Generación",
 };
