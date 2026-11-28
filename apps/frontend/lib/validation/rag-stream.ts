@@ -32,12 +32,27 @@ export const retrievalStatusSchema = z.object({
 });
 
 export const modelUsageSchema = z.object({
-  stage: z.enum(["router", "answer", "rerank"]),
+  stage: z.enum(["router", "answer", "rerank", "triage"]),
   provider: z.string(),
   model: z.string(),
   input_tokens: z.number().int().nonnegative().nullable().optional(),
   output_tokens: z.number().int().nonnegative().nullable().optional(),
   requests: z.number().int().nonnegative().nullable().optional(),
+});
+
+export const safetyContactSchema = z.object({
+  label: z.string(),
+  number: z.string(),
+});
+
+export const safetyTriageSchema = z.object({
+  level: z.enum(["caution", "urgent"]),
+  category: z.string(),
+  title: z.string(),
+  message: z.string(),
+  reason: z.string(),
+  emergency_contacts: z.array(safetyContactSchema).default([]),
+  decision_ms: z.number().default(0),
 });
 
 export const turnMetricsSchema = z.object({
@@ -51,16 +66,19 @@ export const turnMetricsSchema = z.object({
 export type Citation = z.infer<typeof citationSchema>;
 export type RetrievalStatus = z.infer<typeof retrievalStatusSchema>;
 export type ModelUsage = z.infer<typeof modelUsageSchema>;
+export type SafetyTriage = z.infer<typeof safetyTriageSchema>;
 export type TurnMetrics = z.infer<typeof turnMetricsSchema>;
 
 export type RagDataParts = {
   status: RetrievalStatus;
+  safety: SafetyTriage;
   citation: Citation;
   metrics: TurnMetrics;
 };
 
 export const ragDataPartSchemas: UIDataPartSchemas = {
   "data-status": retrievalStatusSchema,
+  "data-safety": safetyTriageSchema,
   "data-citation": citationSchema,
   "data-metrics": turnMetricsSchema,
 };

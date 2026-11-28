@@ -22,6 +22,7 @@ import type { ChatMessage } from "@/components/workspace/workspace-provider";
 import {
   getAssistantCitations,
   getAssistantMetrics,
+  getAssistantSafety,
   getAssistantText,
   MarkdownCitationResponse,
 } from "@/components/workspace/markdown-citation-response";
@@ -39,7 +40,12 @@ import {
 } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
 import type { CitationVerificationState, CitationVerdictKind } from "@/lib/validation/citation-verification";
-import type { Citation, RetrievalStatus, TurnMetrics } from "@/lib/validation/rag-stream";
+import type {
+  Citation,
+  RetrievalStatus,
+  SafetyTriage,
+  TurnMetrics,
+} from "@/lib/validation/rag-stream";
 import type { TurnEvalState } from "@/lib/validation/ragas";
 import { getCitationDocumentType } from "@/lib/workspace-view-model";
 
@@ -186,6 +192,7 @@ function AssistantParts({
 }) {
   const citations = getAssistantCitations(message.parts);
   const metrics = getAssistantMetrics(message.parts);
+  const safety = getAssistantSafety(message.parts);
   const text = getAssistantText(message.parts);
   const isStreaming = message.parts.some(
     (part) => part.type === "text" && part.state === "streaming",
@@ -196,7 +203,11 @@ function AssistantParts({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
         <h2 className="font-editorial text-[1.55rem] font-semibold tracking-[-0.025em] text-foreground">
-          {isPending ? "Generando respuesta" : "Respuesta verificada"}
+          {safety?.level === "urgent"
+            ? "Orientación de emergencia"
+            : isPending
+              ? "Generando respuesta"
+              : "Respuesta verificada"}
         </h2>
         {!isPending && citations.length ? (
           <span className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border border-brand-accent/30 bg-brand-accent/10 px-2.5 text-[11px] font-medium text-foreground">
@@ -205,6 +216,7 @@ function AssistantParts({
           </span>
         ) : null}
       </div>
+      {safety ? <SafetyTriageBanner safety={safety} /> : null}
       <MarkdownCitationResponse
         activeCitationId={activeCitationId}
         active={active}
@@ -233,6 +245,54 @@ function AssistantParts({
           onCitationClick={onCitationClick}
         />
       ) : null}
+    </div>
+  );
+}
+
+function SafetyTriageBanner({ safety }: { safety: SafetyTriage }) {
+  const isUrgent = safety.level === "urgent";
+  return (
+    <div
+      className={cn(
+        "rounded-xl border p-4 text-sm",
+        isUrgent
+          ? "border-rose-500/45 bg-rose-500/10 text-foreground"
+          : "border-amber-500/40 bg-amber-500/10 text-foreground",
+      )}
+      role={isUrgent ? "alert" : "status"}
+    >
+      <div className="flex items-start gap-2.5">
+        <AlertTriangleIcon
+          className={cn(
+            "mt-0.5 size-4 shrink-0",
+            isUrgent
+              ? "text-rose-600 dark:text-rose-400"
+              : "text-amber-600 dark:text-amber-400",
+          )}
+          aria-hidden="true"
+        />
+        <div className="min-w-0 space-y-2">
+          <p className="font-semibold">{safety.title}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {safety.message}
+          </p>
+          {safety.emergency_contacts.length > 0 ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {safety.emergency_contacts.map((contact) => (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-background/80 px-2.5 py-1 text-xs font-medium"
+                  key={contact.number}
+                >
+                  <span>{contact.label}:</span>
+                  <strong className="font-mono text-rose-700 dark:text-rose-300">
+                    {contact.number}
+                  </strong>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -322,7 +382,9 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
                           ? "Enrutador"
                           : item.stage === "rerank"
                             ? "Reranking"
-                            : "Respuesta"}
+                            : item.stage === "triage"
+                              ? "Triaje"
+                              : "Respuesta"}
                       </span>{" "}
                       <span className="font-mono text-[10px]">({item.model})</span>
                     </span>

@@ -8,6 +8,7 @@ from app.schemas.chat_events import (
     CitationsAvailable,
     ConversationStarted,
     RetrievalStatusChanged,
+    SafetyTriageApplied,
     TextDelta,
     TurnMetricsReported,
 )
@@ -17,6 +18,7 @@ from app.schemas.rag_stream import (
     FinishEvent,
     RetrievalStatus,
     RetrievalStatusEvent,
+    SafetyTriageEvent,
     StartEvent,
     StreamCitation,
     TextDeltaEvent,
@@ -92,6 +94,10 @@ class VercelAIStream:
                         yield encode_event(TextStartEvent(id=text_id))
                     yield encode_event(
                         TextDeltaEvent(id=text_id, delta=event.text)
+                    )
+                elif isinstance(event, SafetyTriageApplied):
+                    yield encode_event(
+                        SafetyTriageEvent(data=event.model_dump(mode="json"))
                     )
                 elif isinstance(event, TurnMetricsReported):
                     yield encode_event(

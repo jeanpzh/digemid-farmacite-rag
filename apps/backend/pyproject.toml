@@ -33,6 +33,7 @@ reindex-embeddings = "app.scripts.reindex_embeddings:main"
 eval-rag = "app.scripts.run_ragas_eval:main"
 benchmark-retrieval = "app.scripts.benchmark_retrieval:main"
 benchmark-citations = "app.scripts.benchmark_citations:main"
+benchmark-safety = "app.scripts.benchmark_safety:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
