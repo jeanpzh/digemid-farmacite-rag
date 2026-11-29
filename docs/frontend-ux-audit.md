@@ -1,6 +1,6 @@
 # Frontend UX audit
 
-Scope: `apps/frontend` (Next.js 16, AI SDK chat, shadcn/base-ui, Tailwind v4) as of `origin/master` @ `84516a9`.
+Scope: `apps/frontend` (Next.js 16, AI SDK chat, shadcn/base-ui, Tailwind v4) as of `origin/master` @ `84516a9` (content-identical to `0e60c6d`; rebased onto `823d340`, which adds no frontend changes).
 
 ## How this was reviewed
 
@@ -97,7 +97,7 @@ See the commits on `feat/frontend-ux` and the "Implementation notes" section bel
 
 ## 5. Follow-ups (not done here)
 
-- **Backend:** none needed for items 1–8.
+- **Backend:** none needed for ideas 1–8.
   - Item 2 would be more precise if the verifier also returned per-marker offsets, or the claim's index in the rendered answer. Today the UI maps markers by character offset into the trimmed answer and skips the inline flag whenever the span does not contain the label.
 - **Ideas 9–15** above.
 - **Lint baseline:**
@@ -106,4 +106,24 @@ See the commits on `feat/frontend-ux` and the "Implementation notes" section bel
 
 ## Implementation notes
 
-(Filled in with the implementation commits.)
+Ideas 1–8 are implemented on `feat/frontend-ux`. Idea 7 is partial: the reorder and provenance chips are done, the semantic tokens are not.
+
+| Idea | Commit | Files |
+| --- | --- | --- |
+| Lint baseline | `chore(frontend): make pnpm lint pass…` | `eslint.config.mjs`, `hooks/use-media-query.ts` (new), `hooks/use-mobile.ts`, `components/ui/carousel.tsx` |
+| 1, 2, 7 | `feat(chat): honest verification status and inline claim flags` | `lib/verification-status.ts` (+ test), `lib/citation-markdown.ts`, `components/workspace/citation-part.tsx`, `markdown-citation-response.tsx`, `chat-message-list.tsx` |
+| 3 | `feat(chat): emergency-first safety triage layout` | `chat-message-list.tsx` |
+| 4, 5 | `fix(evidence): open evidence below lg, quote the cited passage, fit PDF` | `sources-panel.tsx`, `components/query/pdf-preview.tsx` |
+| 6 | `fix(a11y): expose toggle state, label controls, honor reduced motion` | `chat-composer.tsx`, `chat-message-list.tsx`, `chat-page.tsx`, `app/globals.css` |
+| 8 | `feat(shell): top navigation bar on phones` | `workspace-shell.tsx`, `workspace-sidebar.tsx`, `theme-toggle.tsx`, `chat-page.tsx`, `chat-composer.tsx`, `evals-page.tsx` |
+
+Notes:
+
+- **How inline flags work.** `annotateFlaggedMarkers` rewrites a marker `[Sx]` that sits inside a flagged claim's `[start, end)` span to `[Sx!i]`, where `i` is the claim index. The remark plugin turns that into a `#citation-Sx!i` link, and `CitationPart` renders it amber, with the verdict in its accessible name and tooltip.
+  - A marker is only tagged when `answer.slice(start, end)` contains it. If the offsets disagree with the rendered text, the inline flag is skipped; the panel still lists the claim.
+  - Unit tests: `lib/verification-status.test.ts`.
+- **Tests.** There is no test runner script in `package.json`. The `lib/*.test.ts` files use `node:test` with extensionless imports. I ran them by copying them to a temp directory with `.ts` import suffixes and using `node --experimental-strip-types --test`:
+  - The new tests pass.
+  - `workspace-view-model.test.ts` already fails 2 cases on `master`; I did not touch it.
+  - Adding a `test` script (for example `tsx --test`) is a follow-up.
+- **`next dev` side effect.** It writes `apps/frontend/AGENTS.md` and `CLAUDE.md` on start. They are not committed.
