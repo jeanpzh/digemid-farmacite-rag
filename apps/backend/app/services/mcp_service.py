@@ -7,6 +7,7 @@ from collections import deque
 import hashlib
 import json
 import logging
+import re
 import time
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ from app.services.citations import build_citations
 from app.services.medicine_card_store import (
     MedicineCardStore,
     _resolve_matching_cards,
+    normalize_text,
 )
 from app.settings import settings
 
@@ -113,6 +115,266 @@ def redact_query_for_log(query: str) -> dict[str, Any]:
     return {"query_sha256_12": digest, "query_len": len(cleaned)}
 
 
+_ELLIPSIS = "…"
+
+_PROTECTED_NUMBER_UNIT_RE = re.compile(
+    r"\d+(?:[.,]\d+)*"
+    r"(?:\s*(?:mg|g|kg|mcg|ug|µg|μg|ml|l|dl|ui|iu|%|meq|mmol|"
+    r"a[nñ]os?|meses|d[ií]as?|horas?|h|min|semanas?|"
+    r"gotas?|tabletas?|comprimidos?|c[aá]psulas?|sobres?)"
+    r"(?:\s*/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:kg|ml|l|d[ií]a|d|horas?|h|dosis|m2|min))*"
+    r"(?!\w))?",
+    re.IGNORECASE,
+)
+
+_QUERY_STOPWORDS = frozenset(
+    {
+        "de",
+        "la",
+        "el",
+        "en",
+        "y",
+        "a",
+        "o",
+        "los",
+        "las",
+        "del",
+        "al",
+        "un",
+        "una",
+        "unos",
+        "unas",
+        "por",
+        "para",
+        "con",
+        "que",
+        "se",
+        "su",
+        "sus",
+        "es",
+        "son",
+        "como",
+        "pero",
+        "este",
+        "esta",
+        "esto",
+        "cual",
+        "cuales",
+        "the",
+        "of",
+        "in",
+        "for",
+        "and",
+        "or",
+        "to",
+        "is",
+        "are",
+    }
+)
+
+
+def _protected_spans(text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in _PROTECTED_NUMBER_UNIT_RE.finditer(text)]
+
+
+def _containing_span(pos: int, spans: list[tuple[int, int]]) -> tuple[int, int] | None:
+    for start, end in spans:
+        if start < pos < end:
+            return (start, end)
+        if start >= pos:
+            break
+    return None
+
+
+def _find_sentence_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    sentences: list[tuple[int, int]] = []
+    n = len(text)
+    seg_start = 0
+    i = 0
+    while i < n:
+        ch = text[i]
+        is_break = False
+        seg_end = i
+        next_start = i + 1
+        if ch == "\n":
+            is_break = True
+            seg_end = i
+            next_start = i + 1
+        elif ch in ".;:" and _containing_span(i, spans) is None:
+            if i + 1 == n or text[i + 1].isspace() or text[i + 1] in ')]"”’':
+                is_break = True
+                seg_end = i + 1
+                while seg_end < n and text[seg_end] in ')]"”’':
+                    seg_end += 1
+                next_start = seg_end
+        if is_break:
+            s = seg_start
+            e = seg_end
+            while s < e and text[s].isspace():
+                s += 1
+            while e > s and text[e - 1].isspace():
+                e -= 1
+            if s < e:
+                sentences.append((s, e))
+            seg_start = next_start
+            i = next_start
+            continue
+        i += 1
+    s = seg_start
+    e = n
+    while s < e and text[s].isspace():
+        s += 1
+    while e > s and text[e - 1].isspace():
+        e -= 1
+    if s < e:
+        sentences.append((s, e))
+    return sentences
+
+
+def _extract_query_terms(query: str | None) -> list[str]:
+    norm = normalize_text(query)
+    if not norm:
+        return []
+    tokens = re.findall(r"[a-z0-9]+", norm)
+    filtered = [t for t in tokens if t not in _QUERY_STOPWORDS and (len(t) >= 2 or t.isdigit())]
+    chosen = filtered or tokens
+    return list(dict.fromkeys(chosen))
+
+
+def _score_sentence(sentence: str, terms: list[str]) -> int:
+    if not terms:
+        return 0
+    sent_tokens = set(re.findall(r"[a-z0-9]+", normalize_text(sentence)))
+    return sum(1 for t in terms if t in sent_tokens)
+
+
+def _advance_start_safely(text: str, pos: int, limit: int, spans: list[tuple[int, int]]) -> int:
+    p = pos
+    span = _containing_span(p, spans)
+    if span is not None:
+        p = span[1]
+    elif p > 0 and p < limit and not text[p].isspace() and not text[p - 1].isspace():
+        while p < limit and not text[p].isspace():
+            p += 1
+    while p < limit and text[p].isspace():
+        p += 1
+    return p if p < limit else pos
+
+
+def _cut_end_safely(
+    text: str,
+    start: int,
+    max_end: int,
+    spans: list[tuple[int, int]],
+    sentence_ends: list[int],
+) -> int:
+    min_sentence_len = int((max_end - start) * 0.30)
+    best_sent_end = None
+    for end in sentence_ends:
+        if start < end <= max_end:
+            best_sent_end = end
+        elif end > max_end:
+            break
+    if best_sent_end is not None and (best_sent_end - start) >= min_sentence_len:
+        return best_sent_end
+
+    pos = max_end
+    if pos < len(text) and pos > start and not text[pos].isspace() and not text[pos - 1].isspace():
+        ws = pos - 1
+        while ws > start and not text[ws].isspace():
+            ws -= 1
+        if ws > start:
+            pos = ws
+
+    span = _containing_span(pos, spans)
+    if span is not None and span[0] > start:
+        pos = span[0]
+
+    while pos > start and text[pos - 1].isspace():
+        pos -= 1
+
+    if pos <= start:
+        return max_end
+    return pos
+
+
+def truncate_excerpt(
+    text: str,
+    max_chars: int = MAX_EXCERPT_CHARS,
+    query: str | None = None,
+) -> str:
+    """Truncate a regulatory excerpt on sentence/word boundaries without splitting numbers/units."""
+    if max_chars <= 0:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    if max_chars == 1:
+        return _ELLIPSIS
+
+    spans = _protected_spans(text)
+    sentences = _find_sentence_spans(text, spans)
+    sentence_ends = [e for _, e in sentences]
+
+    terms = _extract_query_terms(query)
+    if terms and sentences:
+        scores = [_score_sentence(text[s:e], terms) for s, e in sentences]
+        best_idx = max(range(len(scores)), key=lambda i: scores[i])
+        if scores[best_idx] > 0:
+            bs, be = sentences[best_idx]
+            if be > max_chars - 1:
+                if be - bs <= max_chars - 2:
+                    lo = best_idx
+                    hi = best_idx
+
+                    def _fits(i_lo: int, i_hi: int) -> bool:
+                        ws = sentences[i_lo][0]
+                        we = sentences[i_hi][1]
+                        extra = (1 if text[:ws].strip() else 0) + (1 if text[we:].strip() else 0)
+                        return (we - ws) + extra <= max_chars
+
+                    expanded = True
+                    while expanded:
+                        expanded = False
+                        if hi + 1 < len(sentences) and _fits(lo, hi + 1):
+                            hi += 1
+                            expanded = True
+                        if lo - 1 >= 0 and _fits(lo - 1, hi):
+                            lo -= 1
+                            expanded = True
+
+                    win_start = sentences[lo][0]
+                    win_end = sentences[hi][1]
+                    prefix = _ELLIPSIS if text[:win_start].strip() else ""
+                    suffix = _ELLIPSIS if text[win_end:].strip() else ""
+                    return f"{prefix}{text[win_start:win_end]}{suffix}"
+
+                # Best sentence itself exceeds budget: window around first matching term in it.
+                term_set = set(terms)
+                match_pos = bs
+                for m in re.finditer(r"[^\W_]+", text[bs:be]):
+                    if normalize_text(m.group(0)) in term_set:
+                        match_pos = bs + m.start()
+                        break
+
+                content_budget = max(1, max_chars - 2)
+                raw_start = max(bs, match_pos - content_budget // 3)
+                raw_start = max(bs, min(raw_start, be - content_budget))
+                win_start = _advance_start_safely(text, raw_start, be, spans) if raw_start > 0 else 0
+                has_prefix = bool(text[:win_start].strip())
+                avail = max_chars - (1 if has_prefix else 0)
+                if len(text) - win_start <= avail:
+                    return f"{_ELLIPSIS if has_prefix else ''}{text[win_start:].rstrip()}"
+                max_end = win_start + avail - 1
+                win_end = _cut_end_safely(text, win_start, max_end, spans, sentence_ends)
+                prefix = _ELLIPSIS if has_prefix else ""
+                suffix = _ELLIPSIS if text[win_end:].strip() else ""
+                return f"{prefix}{text[win_start:win_end]}{suffix}"
+
+    max_end = max_chars - 1
+    win_end = _cut_end_safely(text, 0, max_end, spans, sentence_ends)
+    return f"{text[:win_end].rstrip()}{_ELLIPSIS}"
+
+
 def _cap_passages_to_budget(
     passages: list[DigemidPassage],
     *,
@@ -158,16 +420,6 @@ class DigemidMcpService:
         client_id: str = "local",
     ) -> SearchDigemidResponse:
         t0 = time.perf_counter()
-        allowed, retry_after = self._quota.allow(client_id)
-        if not allowed:
-            return SearchDigemidResponse(
-                status="quota_exceeded",
-                collection=self._collection,
-                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
-                error_message="Per-client MCP rate limit exceeded. Wait before retrying.",
-                retry_after_seconds=retry_after,
-            )
-
         cleaned = (query or "").strip()
         if not cleaned:
             return SearchDigemidResponse(
@@ -182,6 +434,16 @@ class DigemidMcpService:
                 collection=self._collection,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
                 error_message=f"Query exceeds maximum length of {MAX_QUERY_CHARS} characters.",
+            )
+
+        allowed, retry_after = self._quota.allow(client_id)
+        if not allowed:
+            return SearchDigemidResponse(
+                status="quota_exceeded",
+                collection=self._collection,
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+                error_message="Per-client MCP rate limit exceeded. Wait before retrying.",
+                retry_after_seconds=retry_after,
             )
 
         capped_limit = max(1, min(int(limit), MAX_LIMIT))
@@ -244,7 +506,7 @@ class DigemidMcpService:
                 page=c.location.page,
                 url=str(c.source.url) if c.source.url else None,
                 chunk_id=c.source.chunk_id,
-                excerpt=c.excerpt[:MAX_EXCERPT_CHARS],
+                excerpt=truncate_excerpt(c.excerpt, MAX_EXCERPT_CHARS, query=cleaned),
             )
             for c in citations
         ]
@@ -277,6 +539,15 @@ class DigemidMcpService:
         client_id: str = "local",
     ) -> MedicineCardToolResponse:
         t0 = time.perf_counter()
+        cleaned = (query or "").strip()
+        if not cleaned or len(cleaned) > MAX_QUERY_CHARS:
+            return MedicineCardToolResponse(
+                status="invalid_input",
+                collection=self._collection,
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+                error_message=f"Query must be between 1 and {MAX_QUERY_CHARS} characters.",
+            )
+
         allowed, retry_after = self._quota.allow(client_id)
         if not allowed:
             return MedicineCardToolResponse(
@@ -285,15 +556,6 @@ class DigemidMcpService:
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
                 error_message="Per-client MCP rate limit exceeded.",
                 retry_after_seconds=retry_after,
-            )
-
-        cleaned = (query or "").strip()
-        if not cleaned or len(cleaned) > MAX_QUERY_CHARS:
-            return MedicineCardToolResponse(
-                status="invalid_input",
-                collection=self._collection,
-                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
-                error_message=f"Query must be between 1 and {MAX_QUERY_CHARS} characters.",
             )
 
         live_cards = await asyncio.to_thread(self._card_store._load_live_reviewed_cards)
@@ -331,7 +593,7 @@ class DigemidMcpService:
                 "unit": f["unit"],
                 "qualifier": f["qualifier"],
                 "source_page": f["source_page"],
-                "source_excerpt": str(f["source_excerpt"])[:MAX_EXCERPT_CHARS],
+                "source_excerpt": truncate_excerpt(str(f["source_excerpt"]), MAX_EXCERPT_CHARS),
             }
             for f in detail.get("fields", [])
             if f["status"] == "reviewed"
