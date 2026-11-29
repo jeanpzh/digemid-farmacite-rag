@@ -24,6 +24,7 @@ dependencies = [
     "slowapi>=0.1.10",
     "langchain-aws>=1.10.0",
     "botocore[crt]>=1.44.12",
+    "pdfplumber>=0.11.11",
 ]
 
 [project.scripts]
@@ -35,6 +36,7 @@ benchmark-retrieval = "app.scripts.benchmark_retrieval:main"
 benchmark-citations = "app.scripts.benchmark_citations:main"
 benchmark-safety = "app.scripts.benchmark_safety:main"
 benchmark-cache = "app.scripts.benchmark_cache:main"
+benchmark-tables = "app.scripts.benchmark_table_parsing:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]

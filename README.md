@@ -30,8 +30,8 @@ flowchart TD
 | --- | --- |
 | `/chat` | Cited streaming Q&A, inline PDF page preview, urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
 | `/evals` | RAGAS run history & deltas (`Faithfulness`, `Context Precision`, `Context Recall`, `Response Relevancy`, `Refusal`, `p95` retrieval) plus the **Cola de feedback** reviewer tab (PII redaction, duplicate merging, 1-click live RAGAS replay, isolated `regression_feedback` JSON export). |
-| `/sources` | Published DIGEMID document library with upload, staging, version replacement, and transactional cache invalidation on publish. |
-| `/settings` | Light/dark theme, active models & retrieval mode (`vector` / `hybrid` / `hybrid_rerank`), and an A/B **Modo de prueba** runner against the DIGEMID golden set. |
+| `/sources` | Published DIGEMID document library with layout-aware PDF table parsing (`pdfplumber`), upload, staging, version replacement, and transactional cache invalidation on publish. |
+| `/settings` | Light/dark theme, active models, PDF parser (`pdfplumber-layout-tables-v1`), retrieval mode (`vector` / `hybrid` / `hybrid_rerank`), and an A/B **Modo de prueba** runner against the DIGEMID golden set. |
 
 ---
 
@@ -54,13 +54,14 @@ flowchart TD
 | `#3` | `hybrid` (RRF) | 100.0% | 69.9% | 96.3% | 68.0% | 100.0% | 1,242 ms | 2,197 ms |
 | `#4` | `hybrid_rerank` | **100.0%** | **88.4%** | **100.0%** | **69.1%** | **100.0%** | 1,393 ms | 2,281 ms |
 
-### 3. Safety, Verification & Cache Benchmarks
+### 3. Safety, Verification, Cache & Table Parsing Benchmarks
 
 | Subsystem | CLI Command | Key Measured Results |
 | --- | --- | --- |
 | **Claim-level Citation Verification** | `uv run benchmark-citations` (`n=12` / 13 claims) | **100%** unsupported-claim recall, **100%** precision, **100%** wrong-page catch rate, `840 ms` p50 async (**+0 ms** TTFT) |
 | **Clinical Safety Triage** | `uv run benchmark-safety` (`n=18` synthetic) | **18/18 (100%)** policy accuracy, **5/5 (100%)** urgent recall, **0/13 (0%)** false escalations, `p50 = 0.0 ms`, `p95 = 484 ms` |
 | **Provenance Semantic Cache** | `uv run benchmark-cache` | **2/2** exact & **4/4** paraphrase hits, **0/5 (0%)** unsafe false hits on clinical hard negatives, **100%** sensitive bypass, transactional invalidation verified (`4,204 ms` miss -> `495 ms` exact / `757 ms` semantic hit, `$0.00`) |
+| **Layout-Aware PDF Table Parsing** | `uv run benchmark-tables` (`4` PDFs, `58` pages, `13` tables, `10` table + `1` prose cases) | Header-to-cell accuracy **`60.0% -> 100.0%`**, structured-row preservation **`0.0% -> 100.0%`**, prose regression **`100.0%`**, `3.67 -> 3.72` chunks/page, `0` failures, **`$0.00`/page** (`p50 = 1,112 ms/PDF` ingest-only) |
 | **Feedback-to-Golden Replay** | `uv run eval-rag --feedback-only` | Auto-PII redaction (DNI, phone, email, name), idempotent/deduped intake, isolated `regression_feedback` split |
 
 ---
@@ -117,7 +118,7 @@ flowchart TD
 ## Verify & Benchmark
 
 ```bash
-# Unit tests (105 passing) + frontend checks
+# Unit tests (112 passing) + frontend checks
 cd apps/backend && uv run pytest -q
 cd ../frontend && pnpm lint && pnpm build
 
@@ -127,4 +128,5 @@ uv run benchmark-retrieval
 uv run benchmark-citations
 uv run benchmark-safety
 uv run benchmark-cache
+uv run benchmark-tables
 ```
