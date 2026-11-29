@@ -67,6 +67,7 @@ flowchart TD
 | **Medicine Comparison Mode** | `uv run benchmark-comparison` (`n=8`: cards, card+retrieval, look-alikes, missing product, positional follow-up) | Entity evidence coverage **`25.0% -> 100.0%`**, source attribution accuracy **`12.5% -> 100.0%`**, **`0`** cross-product misattributions (`90/90` cited cells), missing-product abstention **`0% -> 100%`**, `p50` first row **`3,569 ms -> 1,571 ms`** (`631 ms` warm card pairs), **`-85.2%`** cost |
 | **Ask With a Medicine Box Photo** | `uv run benchmark-photo` (`8` boxes: clean, glare, partial label, near-identical strength, out-of-corpus) | **`100.0%`** field exact match, **`100.0%`** top-1 product match, **`100.0%`** partial-label confirmation, **`0.0%`** out-of-corpus false acceptance, **`100.0%`** end-to-end cited PDF page (`p50 = 1,200 ms` identify / `384 ms` confirm->answer, **`$0.000186`/photo**, EXIF stripped & zero retention) |
 | **Quechua Sureño & Plain-Language Mode** | `uv run benchmark-quechua` (`8` paired Spanish ↔ Quechua Cusco-Collao cases) | Cross-lingual `PageR@5` **`75.0% -> 87.5%` (+12.5 pp, parity with Spanish baseline `87.5%`)**, rewrite `p95 = 937 ms`; **Plain Spanish**: `100%` numeric & qualifier preservation (`87.5%` cited page); **Quechua Sureño**: `87.5%` numeric, `100%` qualifier, `87.5%` cited page, `100%` Spanish DIGEMID reference |
+| **DIGEMID MCP Server (`stdio`)** | `uv run benchmark-mcp` (`n=6` agent eval + contract & parity checks) | **`100%`** retrieval parity, **`0`** staged/archived docs leaked (`47` published), agent exact facts **`50.0% -> 100.0%`**, evidence coverage **`0.0% -> 100.0%`**, correct-page citations **`0.0% -> 83.3%`**, `100%` call success (`p50 = 1,656 ms`, `p95 = 2,121 ms`, `p95 = 4.9 KB`) |
 | **Feedback-to-Golden Replay** | `uv run eval-rag --feedback-only` | Auto-PII redaction (DNI, phone, email, name), idempotent/deduped intake, isolated `regression_feedback` split |
 
 ---
@@ -111,7 +112,14 @@ flowchart TD
    ```
    Open <http://localhost:3000>.
 
-4. **Docker (optional)**
+4. **MCP Server for external agents (Claude Desktop / Cursor / T3 Code)**
+   ```bash
+   cd apps/backend
+   uv run digemid-mcp --transport stdio
+   ```
+   Exposes three read-only tools (`search_digemid`, `get_medicine_card`, `list_published_sources`) with bounded payloads (`<= 16 KB`), per-client sliding-window quotas, redacted query logs, untrusted-evidence handling notices, and strict `publication='published'` enforcement.
+
+5. **Docker (optional)**
    ```bash
    docker compose up --build app
    # With NVIDIA GPU (Ollama):
@@ -123,7 +131,7 @@ flowchart TD
 ## Verify & Benchmark
 
 ```bash
-# Unit tests (128 passing) + frontend checks
+# Unit tests (132 passing) + frontend checks
 cd apps/backend && uv run pytest -q
 cd ../frontend && pnpm lint && pnpm build
 
@@ -138,4 +146,5 @@ uv run benchmark-cards
 uv run benchmark-comparison
 uv run benchmark-photo
 uv run benchmark-quechua
+uv run benchmark-mcp
 ```

@@ -59,3 +59,13 @@ def test_bedrock_chat_provider_does_not_require_groq_api_key():
     assert configured.chat_provider == "bedrock"
     assert configured.resolved_router_provider == "bedrock"
     assert configured.router_model_name == "us.amazon.nova-micro-v1:0"
+
+
+def test_mcp_query_routing_defaults_to_direct_and_can_be_configured(monkeypatch):
+    monkeypatch.delenv("MCP_QUERY_ROUTING", raising=False)
+    assert settings(_env_file=None).mcp_query_routing == "direct"
+    monkeypatch.setenv("MCP_QUERY_ROUTING", "routed")
+    assert settings(_env_file=None).mcp_query_routing == "routed"
+    monkeypatch.setenv("MCP_QUERY_ROUTING", "invalid")
+    with pytest.raises(ValidationError, match="mcp_query_routing"):
+        settings(_env_file=None)
