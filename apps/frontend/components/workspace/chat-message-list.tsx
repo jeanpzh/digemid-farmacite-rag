@@ -14,10 +14,15 @@ import {
   HelpCircleIcon,
   PhoneIcon,
   ShieldCheckIcon,
+  SquareIcon,
+  Volume2Icon,
   ThumbsDownIcon,
   XCircleIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import { useAnswerPlayback } from "@/hooks/use-answer-playback";
 
 import type { CitationFlag } from "@/components/workspace/citation-part";
 import { ComparisonTableCard } from "@/components/workspace/comparison-table-card";
@@ -73,16 +78,19 @@ export function ChatMessageList({
   activeMessageId,
   citationVerifications,
   error,
+  isLoading,
   messages,
   onCitationClick,
   onRetry,
   retrievalStatus,
   turnEvaluations,
+  voiceEnabled,
 }: {
   activeCitationId: string | null;
   activeMessageId: string | null;
   citationVerifications?: Record<string, CitationVerificationState>;
   error?: string;
+  isLoading: boolean;
   messages: ChatMessage[];
   onCitationClick: (
     citation: Citation,
@@ -92,7 +100,9 @@ export function ChatMessageList({
   onRetry?: () => void;
   retrievalStatus: RetrievalStatus | null;
   turnEvaluations?: Record<string, TurnEvalState>;
+  voiceEnabled: boolean;
 }) {
+  const playback = useAnswerPlayback();
   return (
     <Conversation aria-label="Conversación" className="h-full min-h-0 flex-1">
       <ConversationContent className="mx-auto w-full max-w-none gap-7 px-5 pt-7 pb-8 md:px-8 md:pt-8">
@@ -143,6 +153,8 @@ export function ChatMessageList({
                   isRetrieving={retrievalStatus?.state === "active"}
                   onCitationClick={onCitationClick}
                   question={getPriorUserQuestion(messages, messageIndex)}
+                  playback={playback}
+                  voiceEnabled={voiceEnabled && !(messageIndex === messages.length - 1 && (isLoading || error))}
                 />
               ) : (
                 message.parts.map((part, index) =>
@@ -212,6 +224,8 @@ function AssistantParts({
   isRetrieving,
   onCitationClick,
   question,
+  playback,
+  voiceEnabled,
 }: {
   active: boolean;
   activeCitationId: string | null;
@@ -225,6 +239,8 @@ function AssistantParts({
     messageId: string,
   ) => void;
   question: string;
+  playback: ReturnType<typeof useAnswerPlayback>;
+  voiceEnabled: boolean;
 }) {
   const [verificationOpen, setVerificationOpen] = useState<boolean | null>(null);
   const citations = getAssistantCitations(message.parts);
@@ -238,6 +254,14 @@ function AssistantParts({
   const isPending = isRetrieving || isStreaming;
   const isUrgent = safety?.level === "urgent";
   const trust = getAnswerTrustStatus(citations.length, citationVerification);
+  const playing = playback.playingId === message.id;
+  const voiceUnavailable = metrics?.language === "quz"
+    ? "La lectura por voz no está disponible en quechua."
+    : trust.kind === "checking"
+      ? "Audio disponible al completar la verificación de citas."
+      : ["flagged", "partial", "unavailable"].includes(trust.kind)
+        ? "La lectura por voz requiere una verificación de citas completa y sin alertas."
+        : null;
   const report =
     !isStreaming && citationVerification?.status === "ready"
       ? citationVerification.data
@@ -308,6 +332,34 @@ function AssistantParts({
           ) : null}
         </div>
         {!isPending && metrics ? <AnswerProvenance metrics={metrics} /> : null}
+        {voiceEnabled && !isStreaming && text.trim() ? (
+          voiceUnavailable ? (
+            <p className="text-xs text-muted-foreground">{voiceUnavailable}</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                aria-pressed={playing}
+                onClick={() => {
+                  if (playing) playback.stop();
+                  else {
+                    const spokenAnswer = safety?.level === "caution" ? `${safety.message} ${text}` : text;
+                    void playback.play(message.id, spokenAnswer, isUrgent);
+                  }
+                }}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {playing ? <SquareIcon aria-hidden="true" /> : <Volume2Icon aria-hidden="true" />}
+                {playing ? "Detener audio" : "Escuchar respuesta"}
+              </Button>
+              {playing && playback.loading && <span className="text-xs text-muted-foreground" role="status">Preparando audio…</span>}
+              {playback.error?.id === message.id && (
+                <span className="text-xs text-destructive" role="alert">{playback.error.message}</span>
+              )}
+            </div>
+          )
+        ) : null}
       </div>
       {safety && !isUrgent ? <SafetyTriageBanner safety={safety} /> : null}
       <MarkdownCitationResponse
