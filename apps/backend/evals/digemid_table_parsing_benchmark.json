@@ -1,0 +1,90 @@
+[
+  {
+    "case_id": "ibuprofeno-susp-row-5-7kg",
+    "slice": "dosing_table",
+    "filename": "IBUPROFENO_SuspOral.pdf",
+    "page": 1,
+    "required_headers": ["Peso corporal", "Frecuencia", "Dosificación", "Dosis máxima al día"],
+    "required_row_cells": ["5 - 7,6 kg", "3 - 6 meses", "3 veces al día", "50 mg (2,5 ml)", "150 mg"]
+  },
+  {
+    "case_id": "ibuprofeno-susp-row-21-29kg",
+    "slice": "dosing_table",
+    "filename": "IBUPROFENO_SuspOral.pdf",
+    "page": 1,
+    "required_headers": ["Peso corporal", "Dosificación", "Dosis máxima al día"],
+    "required_row_cells": ["21 - 29 kg", "7 - 9 años", "200 mg (10 ml)", "600-800 mg"]
+  },
+  {
+    "case_id": "ibuprofeno-susp-row-30-40kg",
+    "slice": "dosing_table",
+    "filename": "IBUPROFENO_SuspOral.pdf",
+    "page": 1,
+    "required_headers": ["Peso corporal", "Dosificación", "Dosis máxima al día"],
+    "required_row_cells": ["30 - 40 kg", "10 - 12 años", "300 mg (15 ml)", "1.200 mg"]
+  },
+  {
+    "case_id": "paracetamol-100-row-4kg",
+    "slice": "dosing_table",
+    "filename": "PARACETAMOL100_SolucionOral.pdf",
+    "page": 1,
+    "required_headers": ["Peso del niño", "Edad", "Volumen/toma", "paracetamol/toma", "gotas"],
+    "required_row_cells": ["Hasta 4 kg", "de 0 a 3 meses", "0,6 ml", "60 mg", "15 gotas"]
+  },
+  {
+    "case_id": "paracetamol-100-row-10-5kg",
+    "slice": "dosing_table",
+    "filename": "PARACETAMOL100_SolucionOral.pdf",
+    "page": 1,
+    "required_headers": ["Peso del niño", "Edad", "Volumen/toma", "paracetamol/toma", "gotas"],
+    "required_row_cells": ["Hasta 10,5 kg", "de 12 a 23 meses", "1,6 ml", "160 mg", "40 gotas"]
+  },
+  {
+    "case_id": "paracetamol-100-row-32kg",
+    "slice": "dosing_table",
+    "filename": "PARACETAMOL100_SolucionOral.pdf",
+    "page": 1,
+    "required_headers": ["Peso del niño", "Edad", "Volumen/toma", "paracetamol/toma"],
+    "required_row_cells": ["Hasta 32 kg", "de 9 a 10 años", "4,8 ml", "480 mg"]
+  },
+  {
+    "case_id": "paracetamol-100-interactions-table",
+    "slice": "interaction_table",
+    "filename": "PARACETAMOL100_SolucionOral.pdf",
+    "page": 3,
+    "required_headers": ["Sustancia", "Descripción del efecto"],
+    "required_row_cells": ["Alcohol etílico", "hepatotoxicidad"]
+  },
+  {
+    "case_id": "diclofenaco-sodico-dosing-table-p9",
+    "slice": "dosing_table",
+    "filename": "DICLOFENACO_SODICO_Gel.pdf",
+    "page": 9,
+    "required_headers": ["Edad", "Dosis única", "Dosis diaria total"],
+    "required_row_cells": ["14 Años", "1-4 g", "16 g", "160 mg"]
+  },
+  {
+    "case_id": "ambroxol-30-multipage-adr-p4-row1",
+    "slice": "multipage_table",
+    "filename": "AMBROXOL 30.pdf",
+    "page": 4,
+    "required_headers": ["Clasificación de órganos del sistema", "Frecuencia", "Reacción adversa"],
+    "required_row_cells": ["Raras", "Sequedad de garganta"]
+  },
+  {
+    "case_id": "ambroxol-30-multipage-adr-p4-row2",
+    "slice": "multipage_table",
+    "filename": "AMBROXOL 30.pdf",
+    "page": 4,
+    "required_headers": ["Clasificación de órganos del sistema", "Frecuencia", "Reacción adversa"],
+    "required_row_cells": ["Trastornos de la piel y del tejido subcutáneo", "Raras", "Exantema, urticaria"]
+  },
+  {
+    "case_id": "diclofenaco-prose-regression-p2",
+    "slice": "prose_regression",
+    "filename": "DICLOFENACO_SODICO_Gel.pdf",
+    "page": 2,
+    "required_headers": [],
+    "required_row_cells": ["Contraindicaciones", "Hipersensibilidad", "ácido acetilsalicílico"]
+  }
+]
