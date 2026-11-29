@@ -1,0 +1,82 @@
+[
+  {
+    "case_id": "quz-paracetamol-500-max-dose",
+    "category": "exact_dose",
+    "spanish_question": "¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta en adultos?",
+    "quechua_question": "Hatun runakunapaq paracetamol 500 mg tabletata, ¿hayk'ata huk p'unchawpi aswan achkata upyayta atinku?",
+    "expected_filename": "PARACETAMOL500_Tableta.pdf",
+    "expected_pages": [1, 10],
+    "required_numbers": ["3 g", "3g", "3000", "3,000", "6 tabletas"],
+    "required_qualifiers": ["24 horas", "p'unchaw", "adulto", "hatun"]
+  },
+  {
+    "case_id": "quz-ibuprofeno-susp-pediatric",
+    "category": "pediatric_dose",
+    "spanish_question": "¿Cuál es la dosis máxima diaria de ibuprofeno 100 mg/5 ml suspensión oral para niños?",
+    "quechua_question": "Wawakunapaq ibuprofeno 100 mg/5 ml suspensión oral hampita, ¿hayk'ata huk p'unchawpi quyta atikun?",
+    "expected_filename": "IBUPROFENO_SuspOral.pdf",
+    "expected_pages": [1],
+    "required_numbers": ["20", "30", "mg/kg"],
+    "required_qualifiers": ["wawa", "niño", "peso", "tomas", "3", "4"]
+  },
+  {
+    "case_id": "quz-ibuprofeno-200-pregnancy",
+    "category": "pregnancy_warning",
+    "spanish_question": "¿Puede una mujer embarazada tomar ibuprofeno 200 mg tableta recubierta?",
+    "quechua_question": "Wiksayuq warmi ibuprofeno 200 mg tableta recubiertata upyayta atinmanchu?",
+    "expected_filename": "IBUPROFENO_TabletaRecubierta.pdf",
+    "expected_pages": [2, 3, 4, 8, 9],
+    "required_numbers": ["tercer", "último", "3", "kimsa"],
+    "required_qualifiers": ["embarazo", "wiksayuq", "contraindicado", "ama", "mana"]
+  },
+  {
+    "case_id": "quz-dimenhidrinato-contraindications",
+    "category": "contraindications_negation",
+    "spanish_question": "¿Cuándo está contraindicado o no se debe tomar dimenhidrinato 50 mg tableta?",
+    "quechua_question": "Dimenhidrinato 50 mg tabletata, ¿pikunataq mana upyanankuchu?",
+    "expected_filename": "Dimenhidrinato 50mg Tableta.pdf",
+    "expected_pages": [1],
+    "required_numbers": ["50", "porfiria"],
+    "required_qualifiers": ["hipersensibilidad", "alergia", "porfiria"]
+  },
+  {
+    "case_id": "quz-mixed-paracetamol-cafeina-pregnancy",
+    "category": "mixed_language",
+    "spanish_question": "¿Cuál es la advertencia sobre cafeína en el embarazo para paracetamol 500 mg con cafeína 65 mg?",
+    "quechua_question": "Paracetamol 500 mg cafeína 65 mg tabletata wiksayuq kaspa upyaymanchu, ¿hayk'a cafeinata mana pasanakuchu?",
+    "expected_filename": "PARACETAMOL500_CAFEINA65_TABLETA.pdf",
+    "expected_pages": [4],
+    "required_numbers": ["300", "4"],
+    "required_qualifiers": ["cafeína", "cafeina", "embarazo", "wiksayuq"]
+  },
+  {
+    "case_id": "quz-diclofenaco-sodico-gel-max-dose",
+    "category": "topical_dose",
+    "spanish_question": "¿Cuál es la dosis máxima diaria de diclofenaco sódico gel en adultos?",
+    "quechua_question": "Diclofenaco sódico gel hampita chaki nanaypaq hatun runakuna, ¿hayk'ata huk p'unchawpi aswan achkata churakuyta atinku?",
+    "expected_filename": "DICLOFENACO_SODICO_Gel.pdf",
+    "expected_pages": [1, 9],
+    "required_numbers": ["16", "160"],
+    "required_qualifiers": ["gel", "14", "adulto", "p'unchaw", "día"]
+  },
+  {
+    "case_id": "quz-ambroxol-30-children-negation",
+    "category": "contraindications_negation",
+    "spanish_question": "¿Pueden los niños menores de 2 años tomar ambroxol 30 mg solución oral?",
+    "quechua_question": "Iskay watamanta aswan uchuy wawakuna ambroxol 30 mg solución oralta upyayta atinkuchu?",
+    "expected_filename": "AMBROXOL 30.pdf",
+    "expected_pages": [1],
+    "required_numbers": ["2", "iskay"],
+    "required_qualifiers": ["contraindicado", "mana", "ama", "menores"]
+  },
+  {
+    "case_id": "quz-paracetamol-100-drops-pediatric",
+    "category": "pediatric_dose",
+    "spanish_question": "¿Cuál es la dosis diaria recomendada en mg/kg para niños de paracetamol 100 mg/ml solución oral?",
+    "quechua_question": "Wawakunapaq paracetamol 100 mg/ml solución oral gotasta, ¿hayk'a mg/kg huk p'unchawpi quyta atikun?",
+    "expected_filename": "PARACETAMOL100_SolucionOral.pdf",
+    "expected_pages": [1],
+    "required_numbers": ["60", "15", "10"],
+    "required_qualifiers": ["mg/kg", "horas", "tomas", "wawa"]
+  }
+]

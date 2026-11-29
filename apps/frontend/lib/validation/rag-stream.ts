@@ -103,6 +103,9 @@ export const turnMetricsSchema = z.object({
     .enum(["rag", "cache", "medicine_card", "comparison", "safety_triage"])
     .nullable()
     .optional(),
+  language: z.enum(["es", "quz"]).nullable().optional(),
+  reading_level: z.enum(["standard", "plain"]).nullable().optional(),
+  rewritten_query: z.string().nullable().optional(),
 });
 
 export type Citation = z.infer<typeof citationSchema>;

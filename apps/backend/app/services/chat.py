@@ -14,6 +14,12 @@ from app.schemas.chat_events import (
     TurnMetricsReported,
 )
 from app.services.citations import build_citations
+from app.services.language_mode import (
+    ReadingLevel,
+    ResponseLanguage,
+    detect_quechua_signal,
+    select_answer_prompt,
+)
 from app.services.observability import stream_with_ttft
 from app.services.safety_triage import SafetyTriageService
 from app.services.turn_metrics import (
@@ -75,6 +81,8 @@ class ChatService:
         answer_cache: Any | None = None,
         medicine_card_store: Any | None = None,
         medicine_comparison: Any | None = None,
+        language_mode: Any | None = None,
+        quechua_answer_streamer: AnswerStreamer | None = None,
     ):
         self._document_retriever = document_retriever
         self._context_formatter = context_formatter
@@ -83,8 +91,16 @@ class ChatService:
         self._answer_cache = answer_cache
         self._medicine_card_store = medicine_card_store
         self._medicine_comparison = medicine_comparison
+        self._language_mode = language_mode
+        self._quechua_answer_streamer = quechua_answer_streamer
 
-    async def stream(self, messages: Sequence[BaseMessage]) -> AsyncIterator[ChatEvent]:
+    async def stream(
+        self,
+        messages: Sequence[BaseMessage],
+        *,
+        language: ResponseLanguage = "es",
+        reading_level: ReadingLevel = "standard",
+    ) -> AsyncIterator[ChatEvent]:
         question = str(messages[-1].content) if messages else ""
         history = format_history(messages[:-1])
         clock = StageClock()
@@ -93,11 +109,42 @@ class ChatService:
         cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None
         cache_revision: int | None = None
         cache_embedding: list[float] | None = None
+        effective_language: ResponseLanguage = language
+        rewritten_query: str | None = None
+        working_question = question
 
         try:
+            if self._language_mode is not None and (
+                language == "quz" or detect_quechua_signal(question)
+            ):
+                rewrite = await self._language_mode.rewrite_to_spanish(
+                    question,
+                    history=history,
+                    force=(language == "quz"),
+                )
+                if rewrite.detected_quechua:
+                    effective_language = "quz"
+                if rewrite.was_rewritten:
+                    working_question = rewrite.spanish_query
+                    rewritten_query = rewrite.spanish_query
+                if rewrite.needs_clarification and rewrite.clarification_message:
+                    clock.mark("first_token")
+                    yield TextDelta(text=rewrite.clarification_message)
+                    yield _build_turn_metrics(
+                        clock,
+                        language=effective_language,
+                        reading_level=reading_level if reading_level != "standard" else None,
+                        rewritten_query=rewritten_query,
+                    )
+                    return
+
+            is_standard_spanish = effective_language == "es" and reading_level == "standard"
+            metric_lang = effective_language if effective_language != "es" else None
+            metric_level = reading_level if reading_level != "standard" else None
+
             if self._safety_triage is not None:
                 decision = await self._safety_triage.evaluate(
-                    question,
+                    working_question,
                     history=history,
                 )
                 safety_level = decision.level
@@ -114,13 +161,19 @@ class ChatService:
                 if decision.level == "urgent" and decision.response_text:
                     clock.mark("first_token")
                     yield TextDelta(text=decision.response_text)
-                    yield _build_turn_metrics(clock, cache_status="bypass" if self._answer_cache is not None else None)
+                    yield _build_turn_metrics(
+                        clock,
+                        cache_status="bypass" if self._answer_cache is not None else None,
+                        language=metric_lang,
+                        reading_level=metric_level,
+                        rewritten_query=rewritten_query,
+                    )
                     return
 
-            if self._medicine_card_store is not None:
+            if is_standard_spanish and self._medicine_card_store is not None:
                 with clock.stage("medicine_card"):
                     card_result = self._medicine_card_store.lookup_for_chat(
-                        question,
+                        working_question,
                         history=history,
                         safety_level=safety_level,
                     )
@@ -154,10 +207,10 @@ class ChatService:
                     )
                     return
 
-            if self._medicine_comparison is not None:
+            if is_standard_spanish and self._medicine_comparison is not None:
                 with clock.stage("comparison"):
                     comparison_result = await self._medicine_comparison.compare_from_question(
-                        question,
+                        working_question,
                         history=history,
                         safety_level=safety_level,
                     )
@@ -180,9 +233,9 @@ class ChatService:
                     )
                     return
 
-            if self._answer_cache is not None:
+            if is_standard_spanish and self._answer_cache is not None:
                 lookup_result, cache_embedding = await self._answer_cache.lookup(
-                    question,
+                    working_question,
                     history=history,
                     safety_level=safety_level,
                 )
@@ -203,17 +256,23 @@ class ChatService:
                     yield TextDelta(text=lookup_result.answer_text)
                     yield _build_turn_metrics(clock, cache_status=cache_status)
                     return
+            elif self._answer_cache is not None:
+                cache_status = "bypass"
 
             yield RetrievalStatusChanged(
                 phase="retrieval",
                 state="active",
-                label="Buscando fuentes relevantes",
+                label=(
+                    "Buscando fuentes DIGEMID en español desde consulta Quechua"
+                    if effective_language == "quz"
+                    else "Buscando fuentes relevantes"
+                ),
             )
 
             try:
                 with clock.stage("retrieval"):
                     documents = await self._document_retriever.ainvoke(
-                        question,
+                        working_question,
                         history=history,
                     )
             except Exception:
@@ -237,20 +296,39 @@ class ChatService:
             if not documents:
                 clock.mark("first_token")
                 yield TextDelta(
-                    text="No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta."
+                    text=(
+                        "Manam tarirqanichu allin willakuyta DIGEMID qillqakunapi kay tapukuyniykipaq.\n\n"
+                        "No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta."
+                        if effective_language == "quz"
+                        else "No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta."
+                    )
                 )
-                yield _build_turn_metrics(clock, cache_status=cache_status)
+                yield _build_turn_metrics(
+                    clock,
+                    cache_status=cache_status,
+                    language=metric_lang,
+                    reading_level=metric_level,
+                    rewritten_query=rewritten_query,
+                )
                 return
 
             citations = build_citations(documents)
             yield CitationsAvailable(citations=citations)
 
             context = self._context_formatter.build(documents)
-            answer_stream = self._answer_streamer.stream(
-                question=question,
-                history=history,
-                sources=context,
+            stream_kwargs: dict[str, Any] = {
+                "question": question,
+                "history": history,
+                "sources": context,
+            }
+            if not is_standard_spanish:
+                stream_kwargs["prompt"] = select_answer_prompt(effective_language, reading_level)
+            active_streamer = (
+                self._quechua_answer_streamer
+                if effective_language == "quz" and self._quechua_answer_streamer is not None
+                else self._answer_streamer
             )
+            answer_stream = active_streamer.stream(**stream_kwargs)
             generated_parts: list[str] = []
             with clock.stage("generation"):
                 async for chunk in stream_with_ttft(answer_stream):
@@ -261,7 +339,8 @@ class ChatService:
                         yield TextDelta(text=text_chunk)
 
             if (
-                self._answer_cache is not None
+                is_standard_spanish
+                and self._answer_cache is not None
                 and cache_status == "miss"
                 and cache_revision is not None
                 and generated_parts
@@ -274,7 +353,13 @@ class ChatService:
                     query_embedding=cache_embedding,
                 )
 
-            yield _build_turn_metrics(clock, cache_status=cache_status)
+            yield _build_turn_metrics(
+                clock,
+                cache_status=cache_status,
+                language=metric_lang,
+                reading_level=metric_level,
+                rewritten_query=rewritten_query,
+            )
         finally:
             current_clock.reset(clock_token)
 
@@ -284,6 +369,9 @@ def _build_turn_metrics(
     *,
     cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None,
     answer_source: Literal["rag", "cache", "medicine_card", "comparison", "safety_triage"] | None = None,
+    language: ResponseLanguage | None = None,
+    reading_level: ReadingLevel | None = None,
+    rewritten_query: str | None = None,
 ) -> TurnMetricsReported:
     usages = clock.usages
     cost = estimate_cost_usd(usages)
@@ -295,4 +383,7 @@ def _build_turn_metrics(
         pricing_date=PRICING_DATE if cost is not None else None,
         cache_status=cache_status,
         answer_source=answer_source,
+        language=language,
+        reading_level=reading_level,
+        rewritten_query=rewritten_query,
     )
