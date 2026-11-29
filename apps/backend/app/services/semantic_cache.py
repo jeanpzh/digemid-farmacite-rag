@@ -402,6 +402,38 @@ class SemanticAnswerCache:
             logger.warning("Failed to populate semantic cache (%s: %s)", type(exc).__name__, exc)
             return False
 
+    def evict_by_question(self, question: str) -> int:
+        """Remove any cached entry for this normalized question (e.g., if #1 flags a bad citation)."""
+        if not self.enabled or not question.strip():
+            return 0
+        sig = extract_cache_guard_signature(
+            question,
+            collection=self.collection,
+            pipeline_version=self.pipeline_version,
+        )
+        with self._engine.begin() as connection:
+            result = connection.execute(
+                text(
+                    """
+                    DELETE FROM rag.answer_cache
+                    WHERE collection = :collection
+                      AND pipeline_version = :pipeline_version
+                      AND exact_key = :exact_key
+                    """
+                ),
+                {
+                    "collection": self.collection,
+                    "pipeline_version": self.pipeline_version,
+                    "exact_key": sig.exact_key,
+                },
+            )
+            evicted = int(result.rowcount or 0)
+            if evicted:
+                logger.info(
+                    "Evicted %d unverified cache row(s) after citation flag", evicted
+                )
+            return evicted
+
     async def _embed_query(self, normalized_question: str) -> list[float] | None:
         try:
             aembed_query = getattr(self._embedding_service, "aembed_query", None)

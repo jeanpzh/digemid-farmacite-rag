@@ -170,5 +170,48 @@ def test_chat_service_bypasses_cache_on_followup_history_and_populates_on_miss()
     assert metrics_followup.cache_status == "bypass"
 
 
+def test_evict_by_question_removes_flagged_cache_entry():
+    from sqlalchemy import create_engine, text
+    from app.services.semantic_cache import SemanticAnswerCache
+
+    db_engine = create_engine("sqlite:///:memory:")
+    with db_engine.begin() as conn:
+        conn.execute(text("ATTACH DATABASE ':memory:' AS rag"))
+        conn.execute(
+            text(
+                """
+                CREATE TABLE rag.answer_cache (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    collection TEXT NOT NULL,
+                    pipeline_version TEXT NOT NULL,
+                    collection_revision INTEGER NOT NULL,
+                    exact_key TEXT NOT NULL
+                )
+                """
+            )
+        )
+        sig = extract_cache_guard_signature(
+            "¿Dosis máxima de diclofenaco sódico 10 mg/g gel?",
+            collection="digemid",
+            pipeline_version="pv-1",
+        )
+        conn.execute(
+            text(
+                "INSERT INTO rag.answer_cache (collection, pipeline_version, collection_revision, exact_key) "
+                "VALUES ('digemid', 'pv-1', 1, :k)"
+            ),
+            {"k": sig.exact_key},
+        )
+
+    cache = SemanticAnswerCache(
+        db_engine=db_engine,
+        collection="digemid",
+        pipeline_version="pv-1",
+        enabled=True,
+    )
+    assert cache.evict_by_question("¿Dosis máxima de diclofenaco sódico 10 mg/g gel?") == 1
+    assert cache.evict_by_question("¿Dosis máxima de diclofenaco sódico 10 mg/g gel?") == 0
+
+
 async def _collect(stream):
     return [chunk async for chunk in stream]
