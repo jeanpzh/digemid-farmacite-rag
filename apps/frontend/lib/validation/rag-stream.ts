@@ -62,6 +62,7 @@ export const turnMetricsSchema = z.object({
   estimated_cost_usd: z.number().nullable().optional(),
   pricing_date: z.string().nullable().optional(),
   cache_status: z.enum(["miss", "exact_hit", "semantic_hit", "bypass"]).nullable().optional(),
+  answer_source: z.enum(["rag", "cache", "medicine_card", "safety_triage"]).nullable().optional(),
 });
 
 export type Citation = z.infer<typeof citationSchema>;
