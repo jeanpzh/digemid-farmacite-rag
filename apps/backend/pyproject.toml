@@ -41,6 +41,7 @@ benchmark-tables = "app.scripts.benchmark_table_parsing:main"
 benchmark-cards = "app.scripts.benchmark_medicine_cards:main"
 benchmark-comparison = "app.scripts.benchmark_comparison:main"
 benchmark-photo = "app.scripts.benchmark_medicine_photo:main"
+benchmark-quechua = "app.scripts.benchmark_quechua:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
