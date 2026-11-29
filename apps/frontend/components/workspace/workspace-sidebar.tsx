@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3Icon, FilesIcon, MessageSquareTextIcon, PlusIcon, SettingsIcon } from "lucide-react";
+import { BarChart3Icon, FilesIcon, MessageSquareTextIcon, PillIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 
 const workspaceLinks = [
   { href: "/chat", label: "Consultas", icon: MessageSquareTextIcon },
+  { href: "/medicines", label: "Fichas de medicamentos", icon: PillIcon },
   { href: "/sources", label: "Fuentes", icon: FilesIcon },
   { href: "/evals", label: "Evaluaciones RAGAS", icon: BarChart3Icon },
   { href: "/settings", label: "Configuración", icon: SettingsIcon },

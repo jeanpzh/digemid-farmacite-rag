@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     reranker_timeout_seconds: float = Field(default=4.0, gt=0.0)
     semantic_cache_enabled: bool = True
     semantic_cache_max_distance: float = Field(default=0.14, ge=0.0, le=1.0)
+    medicine_cards_enabled: bool = True
     pdf_parser_mode: PdfParserMode = "layout"
     metadata_cache_ttl_seconds: float = Field(default=300.0, ge=0.0)
     ollama_base_url: str = "http://localhost:11434"

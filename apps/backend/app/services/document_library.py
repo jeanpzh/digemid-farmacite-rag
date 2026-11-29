@@ -12,6 +12,7 @@ from app.models.document import Document
 from app.services.document_files import _default_storage_client
 from app.services.ingestion import staged_collection
 from app.services.langchain_indexer import embedding_table
+from app.services.medicine_card_store import invalidate_medicine_cards_for_document
 from app.services.semantic_cache import invalidate_collection_cache
 from app.settings import settings
 
@@ -192,3 +193,10 @@ def publish_document(
             collection=collection,
             replaced_doc_hash=replaced_doc_hash,
         )
+        if replaces_id is not None or replaced_doc_hash is not None:
+            invalidate_medicine_cards_for_document(
+                session,
+                collection=collection,
+                document_id=replaces_id,
+                doc_hash=replaced_doc_hash,
+            )

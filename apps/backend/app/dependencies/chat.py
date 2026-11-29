@@ -2,6 +2,7 @@ from app.services._multiquery_retriever import MultiqueryRetriever
 from app.services.chat import ChatService
 from app.services.context_builder import ContextBuilder
 from app.services.lexical_retriever import LexicalRetriever
+from app.services.medicine_card_store import MedicineCardStore
 from app.services.query_generator import QueryGenerator
 from app.services.query_router import QueryRouter
 from app.services.reranker import BedrockReranker
@@ -24,6 +25,7 @@ def create_chat_service(
     retrieval_mode: RetrievalMode = settings.retrieval_mode,
     reranker=None,
     use_cache: bool = True,
+    use_medicine_cards: bool = True,
 ) -> ChatService:
     effective_router_model = router_model or model
     use_lexical = retrieval_mode in ("hybrid", "hybrid_rerank") and metadata_engine is not None
@@ -85,10 +87,21 @@ def create_chat_service(
         else None
     )
 
+    medicine_card_store = (
+        MedicineCardStore(
+            db_engine=metadata_engine,
+            collection=settings.vector_collection,
+            enabled=settings.medicine_cards_enabled,
+        )
+        if use_medicine_cards and metadata_engine is not None and settings.medicine_cards_enabled
+        else None
+    )
+
     return ChatService(
         context_formatter=ContextBuilder(),
         document_retriever=retriever,
         answer_streamer=response_generator,
         safety_triage=SafetyTriageService(classifier_model=effective_router_model),
         answer_cache=answer_cache,
+        medicine_card_store=medicine_card_store,
     )
