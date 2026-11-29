@@ -23,6 +23,7 @@ from app.db import engine, vector_engine
 from app.services.citation_verifier import CitationVerifier
 from app.services.document_files import DocumentFileService
 from app.services.eval_store import EvalStore
+from app.services.feedback_store import FeedbackStore
 from app.services.ragas_evaluator import RagasEvaluator
 from app.settings import settings
 
@@ -68,6 +69,7 @@ async def lifespan(app: FastAPI):
         metadata_engine=metadata_engine,
     )
     app.state.eval_store = EvalStore(db_engine=metadata_engine)
+    app.state.feedback_store = FeedbackStore(db_engine=metadata_engine)
     app.state.ragas_evaluator = RagasEvaluator(
         judge_model=judge_model,
         embedding_service=embedding_service,
