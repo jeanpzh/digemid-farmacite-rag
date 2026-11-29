@@ -1,29 +1,81 @@
-# DIGEMID RAG
+# DIGEMID Farmacite RAG
 
-Cited RAG assistant for Peruvian OTC pharmaceutical documentation (DIGEMID). Retrieves excerpts from Supabase `pgvector`, streams grounded answers, and links every claim to its source PDF and page.
+Production cited RAG assistant for Peruvian OTC pharmaceutical documentation (DIGEMID). Combines a clinical safety triage gate, provenance-aware semantic caching, hybrid Spanish full-text + `pgvector` retrieval with AWS Bedrock reranking, post-stream claim-to-page citation verification, per-turn cost/latency telemetry, and a human-in-the-loop RAGAS feedback workflow.
 
-> For document consultation only—not a substitute for medical, pharmaceutical, or regulatory advice.
+> For document consultation only — not a substitute for medical, pharmaceutical, or regulatory advice. For active medical emergencies in Peru, call **SAMU 106**, **Bomberos 116**, or **Línea 113 Salud (MINSA)**.
 
-## Architecture
+---
+
+## Architecture & Request Flow
 
 ```mermaid
-flowchart LR
-    UI[Next.js UI] -->|AI SDK stream| API[FastAPI /api/v1/chat]
-    API --> Router[Bedrock Nova Micro / Groq Router]
-    Router --> Embed[Bedrock Titan V2 / Ollama]
-    Embed --> DB[(Supabase pgvector HNSW)]
-    DB --> LLM[Bedrock / Groq / Ollama LLM]
-    LLM --> UI
+flowchart TD
+    U[User Question] --> T["1. Safety Triage (#10)<br/>Deterministic <1ms + Nova Micro"]
+    T -->|Urgent overdose / emergency| E["Immediate Reviewed Response<br/>SAMU 106 · Bomberos 116 · MINSA 113<br/>(0.1 ms · $0.00 · skips RAG)"]
+    T -->|Caution: pregnancy / pediatric| B["Attach Clinical Caution Banner<br/>(bypasses cache)"]
+    T -->|Normal standalone| C["2. Provenance Cache (#11)<br/>Exact key -> Guarded pgvector"]
+    C -->|Hit + live revision & published docs| H["Instant Cited Replay<br/>(~495 ms exact / ~757 ms paraphrase · $0.00)"]
+    C -->|Miss| R["3. Hybrid Retrieval + Rerank (#2)<br/>Nova Micro Router -> pgvector HNSW + Spanish FTS<br/>-> RRF Fusion -> amazon.rerank-v1:0 (RRF fallback)"]
+    B --> R
+    R --> G["4. Grounded Streaming + Telemetry (#12)<br/>Nova Lite streams [S#] citations + data-metrics<br/>+ conditional cache write"]
+    G --> V["5. Async Claim Verification (#1)<br/>Nova 2 Lite audits each claim vs its exact [S#] page<br/>(+0 ms TTFT)"]
+    G --> F["6. Feedback -> Golden Queue (#3)<br/>Auto-PII redaction -> /evals adjudication & replay"]
 ```
+
+---
+
+## Workspace Features
+
+| Route | Capabilities |
+| --- | --- |
+| `/chat` | Cited streaming Q&A, inline PDF page preview, urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
+| `/evals` | RAGAS run history & deltas (`Faithfulness`, `Context Precision`, `Context Recall`, `Response Relevancy`, `Refusal`, `p95` retrieval) plus the **Cola de feedback** reviewer tab (PII redaction, duplicate merging, 1-click live RAGAS replay, isolated `regression_feedback` JSON export). |
+| `/sources` | Published DIGEMID document library with upload, staging, version replacement, and transactional cache invalidation on publish. |
+| `/settings` | Light/dark theme, active models & retrieval mode (`vector` / `hybrid` / `hybrid_rerank`), and an A/B **Modo de prueba** runner against the DIGEMID golden set. |
+
+---
+
+## Measured Benchmarks (Live Supabase + AWS Bedrock)
+
+### 1. Retrieval Ablation (`uv run benchmark-retrieval`, `n=18`, 47 published DIGEMID PDFs)
+
+| Mode | DocR@5 | PageR@5 | Overall MRR | Exact-Strength MRR (`n=7`) | Brand/Salt MRR (`n=4`) | Refusal | p95 Total | Rerank $/1k | Fallback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vector` (`Titan V2` + HNSW) | 100.0% | 94.1% | 0.620 | 0.493 | 0.646 | 100.0% | 2,184 ms | — | — |
+| `hybrid` (`pgvector` + Spanish FTS + RRF) | 100.0% | 94.1% | 0.732 | 0.636 | 0.750 | 100.0% | 1,911 ms | — | — |
+| `hybrid_rerank` (`cohere.rerank-v3-5:0`, `us-east-1`) | 100.0% | 100.0% | 0.858 | 1.000 | 0.583 | 100.0% | 1,884 ms | $2.00 | 0.0% |
+| `hybrid_rerank` (`amazon.rerank-v1:0`, `us-west-2`, default) | 100.0% | **100.0%** | **0.941** | **1.000** | **0.875** | **100.0%** | 2,527 ms | **$1.00** | **0.0%** |
+
+### 2. End-to-End RAGAS Golden Suite (`uv run eval-rag`, fixed `Nova Lite` generator + `Nova 2 Lite` judge)
+
+| Run | Mode | Faithfulness | Context Precision | Context Recall | Response Relevancy | Refusal | Avg Retrieval | p95 Retrieval |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `#2` | `vector` | 100.0% | 82.6% | 90.7% | 64.3% | 100.0% | 1,073 ms | 2,073 ms |
+| `#3` | `hybrid` (RRF) | 100.0% | 69.9% | 96.3% | 68.0% | 100.0% | 1,242 ms | 2,197 ms |
+| `#4` | `hybrid_rerank` | **100.0%** | **88.4%** | **100.0%** | **69.1%** | **100.0%** | 1,393 ms | 2,281 ms |
+
+### 3. Safety, Verification & Cache Benchmarks
+
+| Subsystem | CLI Command | Key Measured Results |
+| --- | --- | --- |
+| **Claim-level Citation Verification** | `uv run benchmark-citations` (`n=12` / 13 claims) | **100%** unsupported-claim recall, **100%** precision, **100%** wrong-page catch rate, `840 ms` p50 async (**+0 ms** TTFT) |
+| **Clinical Safety Triage** | `uv run benchmark-safety` (`n=18` synthetic) | **18/18 (100%)** policy accuracy, **5/5 (100%)** urgent recall, **0/13 (0%)** false escalations, `p50 = 0.0 ms`, `p95 = 484 ms` |
+| **Provenance Semantic Cache** | `uv run benchmark-cache` | **2/2** exact & **4/4** paraphrase hits, **0/5 (0%)** unsafe false hits on clinical hard negatives, **100%** sensitive bypass, transactional invalidation verified (`4,204 ms` miss -> `495 ms` exact / `757 ms` semantic hit, `$0.00`) |
+| **Feedback-to-Golden Replay** | `uv run eval-rag --feedback-only` | Auto-PII redaction (DNI, phone, email, name), idempotent/deduped intake, isolated `regression_feedback` split |
+
+---
 
 ## Quick Links
 
 | Path | Description |
 | --- | --- |
-| [apps/frontend](apps/frontend/README.md) | Next.js chat workspace & citation viewer |
-| [apps/backend](apps/backend/README.md) | FastAPI API, retrieval pipeline, env reference & ingestion scripts |
-| [apps/backend/migrations](apps/backend/migrations) | SQL schema migrations (`pgvector` `1024`-dim) |
+| [apps/frontend](apps/frontend/README.md) | Next.js 16 workspace, citation PDF viewer, `/evals`, `/sources`, `/settings` |
+| [apps/backend](apps/backend/README.md) | FastAPI API, retrieval/safety/cache/verification services & ingestion scripts |
+| [apps/backend/migrations](apps/backend/migrations) | Additive SQL migrations (`001`–`010`: `pgvector` HNSW, Spanish FTS + `pg_trgm`, RAGAS, feedback queue, provenance cache) |
+| [apps/backend/evals](apps/backend/evals) | Golden QA, retrieval, citation-verification, safety-triage, and semantic-cache benchmark datasets |
 | [.env.example](.env.example) | Root environment template |
+
+---
 
 ## Quickstart
 
@@ -31,7 +83,7 @@ flowchart LR
    ```bash
    cp .env.example .env
    ```
-   Set `SUPABASE_DB_URL`, `GROQ_API_KEY` (when `CHAT_PROVIDER=groq`), and AWS credentials (`AWS_PROFILE` locally or an IAM role in production) for `EMBEDDING_PROVIDER=bedrock`.
+   Set `SUPABASE_DB_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and AWS credentials (`AWS_PROFILE` locally or an IAM role in production) for Bedrock (`CHAT_PROVIDER=bedrock`, `EMBEDDING_PROVIDER=bedrock`, `RETRIEVAL_MODE=hybrid_rerank`).
 
    For the frontend, create `apps/frontend/.env.local`:
    ```env
@@ -51,7 +103,6 @@ flowchart LR
    pnpm install --frozen-lockfile
    pnpm dev
    ```
-
    Open <http://localhost:3000>.
 
 4. **Docker (optional)**
@@ -61,9 +112,19 @@ flowchart LR
    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build app
    ```
 
-## Verify
+---
+
+## Verify & Benchmark
 
 ```bash
+# Unit tests (105 passing) + frontend checks
 cd apps/backend && uv run pytest -q
 cd ../frontend && pnpm lint && pnpm build
+
+# Evaluation & benchmark CLIs (from apps/backend)
+uv run eval-rag --retrieval-mode hybrid_rerank
+uv run benchmark-retrieval
+uv run benchmark-citations
+uv run benchmark-safety
+uv run benchmark-cache
 ```

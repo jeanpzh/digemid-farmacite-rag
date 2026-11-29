@@ -126,12 +126,18 @@ async def verify_turn_citations(
     payload: CitationVerificationRequest,
     verifier: CitationVerifier = Depends(get_citation_verifier),
 ) -> CitationVerificationReport:
-    return await verifier.verify(
+    report = await verifier.verify(
         question=payload.question,
         answer=payload.answer,
         citations=payload.citations,
         deterministic_only=payload.deterministic_only,
     )
+    if report.flagged_count > 0:
+        chat_service = getattr(request.app.state, "chat_service", None)
+        answer_cache = getattr(chat_service, "_answer_cache", None)
+        if answer_cache is not None:
+            await asyncio.to_thread(answer_cache.evict_by_question, payload.question)
+    return report
 
 
 @router.post("/feedback", summary="Submit a user problem flag for an assistant turn")

@@ -86,6 +86,14 @@ class TurnMetricsReported(BaseModel):
     usage: list[ModelUsage] = Field(default_factory=list)
     estimated_cost_usd: float | None = None
     pricing_date: str | None = None
+    cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        data = handler(self)
+        if data.get("cache_status") is None:
+            data.pop("cache_status", None)
+        return data
 
 
 class ConversationStarted(BaseModel):

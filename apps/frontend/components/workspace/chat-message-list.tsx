@@ -330,6 +330,12 @@ function SafetyTriageBanner({ safety }: { safety: SafetyTriage }) {
 function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
   const [expanded, setExpanded] = useState(false);
   const summary = summarizeTurnMetrics(metrics);
+  const cacheLabel =
+    metrics.cache_status === "exact_hit"
+      ? "Caché exacta"
+      : metrics.cache_status === "semantic_hit"
+        ? "Caché semántica"
+        : null;
 
   return (
     <div className="rounded-xl border border-border bg-card/70">
@@ -340,6 +346,11 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
         type="button"
       >
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
+          {cacheLabel ? (
+            <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+              {cacheLabel}
+            </span>
+          ) : null}
           <span className="inline-flex items-center gap-1 font-medium text-foreground">
             <ClockIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
             TTFT <strong className="font-mono">{formatDurationMs(summary.firstTokenMs)}</strong>

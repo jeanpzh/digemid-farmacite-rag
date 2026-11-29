@@ -7,6 +7,7 @@ from app.services.query_router import QueryRouter
 from app.services.reranker import BedrockReranker
 from app.services.response_generator import ResponseGenerator
 from app.services.safety_triage import SafetyTriageService
+from app.services.semantic_cache import SemanticAnswerCache
 from app.services.vector_retriever import VectorRetriever
 from app.settings import RetrievalMode, settings
 
@@ -22,6 +23,7 @@ def create_chat_service(
     expansion_max_queries: int = settings.retrieval_expansion_max_queries,
     retrieval_mode: RetrievalMode = settings.retrieval_mode,
     reranker=None,
+    use_cache: bool = True,
 ) -> ChatService:
     effective_router_model = router_model or model
     use_lexical = retrieval_mode in ("hybrid", "hybrid_rerank") and metadata_engine is not None
@@ -70,9 +72,23 @@ def create_chat_service(
 
     response_generator = ResponseGenerator(model=model)
 
+    answer_cache = (
+        SemanticAnswerCache(
+            db_engine=metadata_engine,
+            embedding_service=getattr(vector_store, "embeddings", None),
+            collection=settings.vector_collection,
+            pipeline_version=f"{settings.chat_provider}:{settings.model_name}:{retrieval_mode}:{settings.reranker_model}",
+            semantic_max_distance=settings.semantic_cache_max_distance,
+            enabled=settings.semantic_cache_enabled,
+        )
+        if use_cache and metadata_engine is not None and settings.semantic_cache_enabled
+        else None
+    )
+
     return ChatService(
         context_formatter=ContextBuilder(),
         document_retriever=retriever,
         answer_streamer=response_generator,
         safety_triage=SafetyTriageService(classifier_model=effective_router_model),
+        answer_cache=answer_cache,
     )
