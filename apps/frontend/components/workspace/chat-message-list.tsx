@@ -19,9 +19,11 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { ComparisonTableCard } from "@/components/workspace/comparison-table-card";
 import type { ChatMessage } from "@/components/workspace/workspace-provider";
 import {
   getAssistantCitations,
+  getAssistantComparison,
   getAssistantMetrics,
   getAssistantSafety,
   getAssistantText,
@@ -213,6 +215,7 @@ function AssistantParts({
   question: string;
 }) {
   const citations = getAssistantCitations(message.parts);
+  const comparison = getAssistantComparison(message.parts);
   const metrics = getAssistantMetrics(message.parts);
   const safety = getAssistantSafety(message.parts);
   const text = getAssistantText(message.parts);
@@ -229,7 +232,9 @@ function AssistantParts({
             ? "Orientación de emergencia"
             : isPending
               ? "Generando respuesta"
-              : "Respuesta verificada"}
+              : comparison
+                ? "Comparación verificada"
+                : "Respuesta verificada"}
         </h2>
         {!isPending && citations.length ? (
           <span className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border border-brand-accent/30 bg-brand-accent/10 px-2.5 text-[11px] font-medium text-foreground">
@@ -249,6 +254,16 @@ function AssistantParts({
         messageId={message.id}
         text={text}
       />
+      {comparison ? (
+        <ComparisonTableCard
+          active={active}
+          activeCitationId={activeCitationId}
+          citations={citations}
+          comparison={comparison}
+          messageId={message.id}
+          onCitationClick={onCitationClick}
+        />
+      ) : null}
       {!isStreaming && metrics ? <TurnMetricsBar metrics={metrics} /> : null}
       {!isStreaming && citationVerification ? (
         <CitationVerificationBadge
@@ -331,6 +346,7 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
   const [expanded, setExpanded] = useState(false);
   const summary = summarizeTurnMetrics(metrics);
   const isMedicineCard = metrics.answer_source === "medicine_card";
+  const isComparison = metrics.answer_source === "comparison";
   const cacheLabel =
     metrics.cache_status === "exact_hit"
       ? "Caché exacta"
@@ -350,6 +366,11 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
           {isMedicineCard ? (
             <span className="rounded-md border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
               Ficha verificada
+            </span>
+          ) : null}
+          {isComparison ? (
+            <span className="rounded-md border border-indigo-500/35 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+              Comparación verificada
             </span>
           ) : null}
           {cacheLabel ? (

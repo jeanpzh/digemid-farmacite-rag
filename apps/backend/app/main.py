@@ -27,6 +27,7 @@ from app.services.eval_store import EvalStore
 from app.services.feedback_store import FeedbackStore
 from app.services.medicine_card_extractor import MedicineCardExtractor
 from app.services.medicine_card_store import MedicineCardStore
+from app.services.medicine_comparison import MedicineComparisonService
 from app.services.ragas_evaluator import RagasEvaluator
 from app.settings import settings
 
@@ -92,6 +93,13 @@ async def lifespan(app: FastAPI):
         model=judge_model,
         card_store=app.state.medicine_card_store,
         collection=settings.vector_collection,
+    )
+    app.state.medicine_comparison = MedicineComparisonService(
+        db_engine=metadata_engine,
+        card_store=app.state.medicine_card_store,
+        model=model,
+        collection=settings.vector_collection,
+        enabled=settings.medicine_comparison_enabled,
     )
     source_worker = asyncio.create_task(process_source_uploads()) if settings.source_library_enabled else None
     try:

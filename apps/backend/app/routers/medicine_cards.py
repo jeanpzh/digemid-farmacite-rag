@@ -31,6 +31,12 @@ class ApproveCardRequest(BaseModel):
     reviewed_by: str = Field(default="revisor", min_length=1, max_length=120)
 
 
+class CompareDocumentsRequest(BaseModel):
+    left_document_id: int = Field(ge=1)
+    right_document_id: int = Field(ge=1)
+    population_focus: Literal["general", "adultos", "pediatrico", "embarazo"] = "general"
+
+
 def _get_store(request: Request) -> MedicineCardStore:
     store = getattr(request.app.state, "medicine_card_store", None)
     if store is None:
@@ -99,6 +105,34 @@ async def list_extractable_documents():
 
     docs = await asyncio.to_thread(_query)
     return {"documents": docs, "total": len(docs)}
+
+
+@router.post("/compare")
+async def compare_medicine_documents(
+    payload: CompareDocumentsRequest,
+    request: Request,
+):
+    comparison_service = getattr(request.app.state, "medicine_comparison", None)
+    if comparison_service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de comparación de medicamentos no está inicializado.",
+        )
+    if payload.left_document_id == payload.right_document_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Selecciona dos presentaciones distintas para comparar.",
+        )
+    result = await comparison_service.compare_document_ids(
+        payload.left_document_id,
+        payload.right_document_id,
+        population_focus=payload.population_focus,
+    )
+    return {
+        "comparison": result.comparison.model_dump(mode="json"),
+        "citations": [c.model_dump(mode="json") for c in result.citations],
+        "summary_markdown": result.summary_markdown,
+    }
 
 
 @router.get("/{card_id}")
