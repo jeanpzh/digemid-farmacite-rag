@@ -87,6 +87,7 @@ async def run_evaluation(
             vector_store=vector_store,
             metadata_engine=metadata_engine,
             retrieval_mode=effective_mode,
+            use_cache=False,
         )
         evaluator = RagasEvaluator(
             judge_model=judge_model,
