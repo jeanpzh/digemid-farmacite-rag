@@ -11,9 +11,9 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from app.db import engine, vector_engine
-from app.dependencies.chat import create_chat_service
+from app.dependencies.chat import create_retriever
 from app.infraestructure.embeddings import create_embedding_service
-from app.infraestructure.llm import create_model, create_router_model
+from app.infraestructure.llm import create_router_model
 from app.infraestructure.vector_store import create_vector_store
 from app.services.mcp_service import DEFAULT_LIMIT, DigemidMcpService
 from app.services.medicine_card_store import MedicineCardStore
@@ -32,18 +32,11 @@ def create_default_mcp_service() -> DigemidMcpService:
     pg_engine = vector_engine()
     embedding_service = create_embedding_service()
     vector_store = create_vector_store(engine=pg_engine, embedding_service=embedding_service)
-    model = create_model()
-    router_model = create_router_model()
-
-    chat_service = create_chat_service(
-        model=model,
-        router_model=router_model,
+    retriever = create_retriever(
+        router_model=create_router_model() if settings.mcp_query_routing == "routed" else None,
         vector_store=vector_store,
         metadata_engine=metadata_engine,
         retrieval_mode=settings.retrieval_mode,
-        use_cache=False,
-        use_medicine_cards=False,
-        use_comparison=False,
     )
     card_store = MedicineCardStore(
         db_engine=metadata_engine,
@@ -51,7 +44,7 @@ def create_default_mcp_service() -> DigemidMcpService:
         enabled=settings.medicine_cards_enabled,
     )
     return DigemidMcpService(
-        retriever=chat_service._document_retriever,
+        retriever=retriever,
         db_engine=metadata_engine,
         card_store=card_store,
         collection=settings.vector_collection,
