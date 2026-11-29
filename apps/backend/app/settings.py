@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     semantic_cache_max_distance: float = Field(default=0.14, ge=0.0, le=1.0)
     medicine_cards_enabled: bool = True
     medicine_comparison_enabled: bool = True
+    medicine_photo_enabled: bool = True
+    vision_model_name: str = "us.amazon.nova-lite-v1:0"
     pdf_parser_mode: PdfParserMode = "layout"
     metadata_cache_ttl_seconds: float = Field(default=300.0, ge=0.0)
     ollama_base_url: str = "http://localhost:11434"
