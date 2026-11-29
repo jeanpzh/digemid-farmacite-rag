@@ -17,6 +17,7 @@ from app.dependencies.chat import create_chat_service
 from app.infraestructure.embeddings import create_embedding_service
 from app.infraestructure.llm import create_judge_model, create_model, create_router_model
 from app.services.eval_store import EvalStore
+from app.services.feedback_store import FeedbackStore
 from app.services.golden_evaluation import (
     DEFAULT_DATASET_PATH,
     evaluate_case,
@@ -47,9 +48,18 @@ async def run_evaluation(
     run_name: str | None = None,
     limit: int | None = None,
     retrieval_mode: RetrievalMode | None = None,
+    feedback_only: bool = False,
 ) -> int:
     effective_mode: RetrievalMode = retrieval_mode or settings.retrieval_mode
-    cases: list[dict[str, Any]] = load_cases(dataset_path)
+    metadata_engine = engine()
+    if feedback_only:
+        cases = FeedbackStore(db_engine=metadata_engine).export_approved_cases()
+        if not cases:
+            raise ValueError("No approved feedback regression cases found in rag.feedback_drafts")
+        dataset_label = "regression_feedback"
+    else:
+        cases = load_cases(dataset_path)
+        dataset_label = dataset_path.stem
     if limit is not None:
         cases = cases[:limit]
 
@@ -57,7 +67,6 @@ async def run_evaluation(
     chat_model = create_model()
     router_model = create_router_model()
     judge_model = create_judge_model()
-    metadata_engine = engine()
 
     pg_engine = PGEngine.from_connection_string(
         url=_database_url(),
@@ -111,7 +120,7 @@ async def run_evaluation(
         run_payload = {
             "name": run_name or f"{settings.chat_provider}-{settings.model_name}",
             "git_sha": _git_sha(),
-            "dataset_name": dataset_path.stem,
+            "dataset_name": dataset_label,
             "chat_provider": settings.chat_provider,
             "chat_model": settings.model_name,
             "router_model": settings.router_model_name,
@@ -166,6 +175,11 @@ def main() -> None:
         default=None,
         help="Override RETRIEVAL_MODE for ablation runs",
     )
+    parser.add_argument(
+        "--feedback-only",
+        action="store_true",
+        help="Evaluate approved regression cases promoted from user feedback (keeps holdout untouched)",
+    )
     args = parser.parse_args()
     asyncio.run(
         run_evaluation(
@@ -173,6 +187,7 @@ def main() -> None:
             run_name=args.name,
             limit=args.limit,
             retrieval_mode=args.retrieval_mode,
+            feedback_only=args.feedback_only,
         )
     )
 
