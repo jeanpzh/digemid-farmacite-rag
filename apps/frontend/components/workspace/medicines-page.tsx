@@ -9,6 +9,7 @@ import {
   Loader2Icon,
   PillIcon,
   RefreshCwIcon,
+  ScaleIcon,
   SearchIcon,
   ShieldCheckIcon,
   SparklesIcon,
@@ -16,8 +17,14 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ComparisonTableCard } from "@/components/workspace/comparison-table-card";
 import { WorkspaceSection } from "@/components/workspace/workspace-section";
 import { cn } from "@/lib/utils";
+import {
+  comparisonReadySchema,
+  type Citation,
+  type ComparisonReady,
+} from "@/lib/validation/rag-stream";
 import {
   FIELD_STATUS_LABELS,
   FIELD_TYPE_LABELS,
@@ -33,8 +40,10 @@ import {
 } from "@/lib/validation/medicine-cards";
 
 type StatusFilter = "all" | "reviewed" | "draft" | "stale";
+type ActiveTab = "cards" | "compare";
 
 export function MedicinesPage() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>("cards");
   const [cards, setCards] = useState<MedicineCardSummary[]>([]);
   const [documents, setDocuments] = useState<ExtractableDocument[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<number | null>(null);
@@ -47,6 +56,16 @@ export function MedicinesPage() {
   const [selectedDocToExtract, setSelectedDocToExtract] = useState<string>("");
   const [busyFieldId, setBusyFieldId] = useState<number | null>(null);
   const [approvingAll, setApprovingAll] = useState(false);
+  const [compareLeftDocId, setCompareLeftDocId] = useState<string>("");
+  const [compareRightDocId, setCompareRightDocId] = useState<string>("");
+  const [comparePopulation, setComparePopulation] = useState<
+    "general" | "adultos" | "pediatrico" | "embarazo"
+  >("general");
+  const [comparing, setComparing] = useState(false);
+  const [comparisonData, setComparisonData] = useState<{
+    comparison: ComparisonReady;
+    citations: Citation[];
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadList = useCallback(async () => {
@@ -249,24 +268,238 @@ export function MedicinesPage() {
     }
   }
 
+  async function handleCompare() {
+    const leftId = Number(compareLeftDocId);
+    const rightId = Number(compareRightDocId);
+    if (!leftId || !rightId) return;
+    setComparing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/v1/medicine-cards/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          left_document_id: leftId,
+          right_document_id: rightId,
+          population_focus: comparePopulation,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `No se pudo comparar (${res.status}).`);
+      }
+      const raw = await res.json();
+      const parsedComparison = comparisonReadySchema.parse(raw.comparison);
+      const parsedCitations: Citation[] = (raw.citations ?? []).map(
+        (c: {
+          id: string;
+          label: string;
+          excerpt: string;
+          source: {
+            document_id: string;
+            document_version: string;
+            chunk_id: string;
+            filename: string;
+            url: string | null;
+          };
+          location: {
+            page: number;
+            page_label: string | null;
+            total_pages: number | null;
+            start_index: number;
+            end_index: number;
+          };
+        }) => ({
+          id: c.id,
+          label: c.label,
+          excerpt: c.excerpt,
+          source: {
+            documentId: c.source.document_id,
+            documentVersion: c.source.document_version,
+            chunkId: c.source.chunk_id,
+            filename: c.source.filename,
+            url: c.source.url,
+          },
+          location: {
+            page: c.location.page,
+            pageLabel: c.location.page_label,
+            totalPages: c.location.total_pages,
+            startIndex: c.location.start_index,
+            endIndex: c.location.end_index,
+          },
+        }),
+      );
+      setComparisonData({ comparison: parsedComparison, citations: parsedCitations });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error comparando presentaciones.");
+    } finally {
+      setComparing(false);
+    }
+  }
+
   return (
     <WorkspaceSection className="py-10 md:py-12">
-      <header className="mb-6 space-y-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-          Conocimiento estructurado
-        </p>
-        <h1 className="font-editorial text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
-          Fichas de medicamentos
-        </h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          Fichas estructuradas por presentación DIGEMID con unidades, calificadores clínicos, página exacta del inserto y flujo de revisión antes de servir en el chat.
-        </p>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            Conocimiento estructurado
+          </p>
+          <h1 className="font-editorial text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+            Fichas y comparación de medicamentos
+          </h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Fichas verificadas por presentación DIGEMID y comparación lado a lado con citas independientes por página oficial.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-xl border border-border bg-card p-1">
+          <button
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+              activeTab === "cards"
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            onClick={() => setActiveTab("cards")}
+            type="button"
+          >
+            <PillIcon className="size-3.5" />
+            Fichas ({cards.length})
+          </button>
+          <button
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+              activeTab === "compare"
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            onClick={() => setActiveTab("compare")}
+            type="button"
+          >
+            <ScaleIcon className="size-3.5" />
+            Comparar lado a lado
+          </button>
+        </div>
       </header>
       {error ? (
         <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
           {error}
         </div>
       ) : null}
+
+      {activeTab === "compare" ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-5 md:grid-cols-12">
+            <div className="space-y-1.5 md:col-span-4">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                Presentación A
+              </label>
+              <select
+                aria-label="Presentación A"
+                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                onChange={(e) => setCompareLeftDocId(e.target.value)}
+                value={compareLeftDocId}
+              >
+                <option value="">Selecciona medicamento A...</option>
+                {documents
+                  .filter((d) => !/^(?:ley-|ds-|rm-)/i.test(d.filename))
+                  .map((doc) => (
+                    <option key={doc.document_id} value={String(doc.document_id)}>
+                      {doc.display_name || doc.filename}
+                      {doc.card_status === "reviewed" ? " ✓" : ""}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="space-y-1.5 md:col-span-4">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                Presentación B
+              </label>
+              <select
+                aria-label="Presentación B"
+                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                onChange={(e) => setCompareRightDocId(e.target.value)}
+                value={compareRightDocId}
+              >
+                <option value="">Selecciona medicamento B...</option>
+                {documents
+                  .filter((d) => !/^(?:ley-|ds-|rm-)/i.test(d.filename))
+                  .map((doc) => (
+                    <option key={doc.document_id} value={String(doc.document_id)}>
+                      {doc.display_name || doc.filename}
+                      {doc.card_status === "reviewed" ? " ✓" : ""}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                Población
+              </label>
+              <select
+                aria-label="Enfoque poblacional"
+                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                onChange={(e) =>
+                  setComparePopulation(
+                    e.target.value as "general" | "adultos" | "pediatrico" | "embarazo",
+                  )
+                }
+                value={comparePopulation}
+              >
+                <option value="general">General</option>
+                <option value="adultos">Adultos</option>
+                <option value="pediatrico">Pediátrico</option>
+                <option value="embarazo">Embarazo</option>
+              </select>
+            </div>
+            <div className="flex items-end md:col-span-2">
+              <Button
+                className="w-full"
+                disabled={
+                  !compareLeftDocId ||
+                  !compareRightDocId ||
+                  compareLeftDocId === compareRightDocId ||
+                  comparing
+                }
+                onClick={handleCompare}
+                size="sm"
+                type="button"
+              >
+                {comparing ? (
+                  <>
+                    <Loader2Icon className="mr-1.5 size-4 animate-spin" />
+                    Comparando...
+                  </>
+                ) : (
+                  <>
+                    <ScaleIcon className="mr-1.5 size-4" />
+                    Comparar
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          {comparisonData ? (
+            <ComparisonTableCard
+              citations={comparisonData.citations}
+              comparison={comparisonData.comparison}
+              onCitationClick={(cit) => {
+                const targetUrl =
+                  cit.source.url ||
+                  `/api/v1/documents/${encodeURIComponent(cit.source.documentId)}/file#page=${cit.location.page}`;
+                window.open(targetUrl, "_blank", "noopener,noreferrer");
+              }}
+            />
+          ) : (
+            <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center text-sm text-muted-foreground">
+              <ScaleIcon className="mx-auto mb-3 size-8 opacity-40" />
+              Selecciona dos presentaciones DIGEMID (las marcadas con ✓ usan ficha verificada al instante) para comparar dosis máxima, contraindicaciones, embarazo e interacciones con citas independientes por celda.
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="grid grid-cols-3 gap-3 lg:col-span-5">
@@ -581,6 +814,8 @@ export function MedicinesPage() {
           )}
         </div>
       </div>
+        </>
+      )}
     </WorkspaceSection>
   );
 }

@@ -3,6 +3,7 @@ from app.services.chat import ChatService
 from app.services.context_builder import ContextBuilder
 from app.services.lexical_retriever import LexicalRetriever
 from app.services.medicine_card_store import MedicineCardStore
+from app.services.medicine_comparison import MedicineComparisonService
 from app.services.query_generator import QueryGenerator
 from app.services.query_router import QueryRouter
 from app.services.reranker import BedrockReranker
@@ -26,6 +27,7 @@ def create_chat_service(
     reranker=None,
     use_cache: bool = True,
     use_medicine_cards: bool = True,
+    use_comparison: bool = True,
 ) -> ChatService:
     effective_router_model = router_model or model
     use_lexical = retrieval_mode in ("hybrid", "hybrid_rerank") and metadata_engine is not None
@@ -97,6 +99,23 @@ def create_chat_service(
         else None
     )
 
+    medicine_comparison = (
+        MedicineComparisonService(
+            db_engine=metadata_engine,
+            card_store=medicine_card_store
+            or MedicineCardStore(
+                db_engine=metadata_engine,
+                collection=settings.vector_collection,
+                enabled=settings.medicine_cards_enabled,
+            ),
+            model=model,
+            collection=settings.vector_collection,
+            enabled=settings.medicine_comparison_enabled,
+        )
+        if use_comparison and metadata_engine is not None and settings.medicine_comparison_enabled
+        else None
+    )
+
     return ChatService(
         context_formatter=ContextBuilder(),
         document_retriever=retriever,
@@ -104,4 +123,5 @@ def create_chat_service(
         safety_triage=SafetyTriageService(classifier_model=effective_router_model),
         answer_cache=answer_cache,
         medicine_card_store=medicine_card_store,
+        medicine_comparison=medicine_comparison,
     )
