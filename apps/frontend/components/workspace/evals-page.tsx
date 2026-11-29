@@ -184,18 +184,19 @@ export function EvalsPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex h-15 shrink-0 items-center justify-between gap-4 border-b border-border bg-card/65 px-5 md:px-7">
+      <header className="flex h-15 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/65 px-4 md:px-7">
         <div className="flex min-w-0 items-center gap-3 text-sm">
-          <span className="shrink-0 font-medium text-muted-foreground">Evaluaciones</span>
-          <span aria-hidden="true" className="text-border">/</span>
+          <span className="hidden shrink-0 font-medium text-muted-foreground sm:inline">Evaluaciones</span>
+          <span aria-hidden="true" className="hidden text-border sm:inline">/</span>
           <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
             <button
               className={cn(
-                "rounded-md px-2.5 py-1 font-medium transition-colors",
+                "whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors",
                 activeTab === "runs"
                   ? "bg-foreground text-background"
                   : "text-muted-foreground hover:text-foreground",
               )}
+              aria-pressed={activeTab === "runs"}
               onClick={() => setActiveTab("runs")}
               type="button"
             >
@@ -203,11 +204,12 @@ export function EvalsPage() {
             </button>
             <button
               className={cn(
-                "rounded-md px-2.5 py-1 font-medium transition-colors",
+                "whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors",
                 activeTab === "feedback"
                   ? "bg-foreground text-background"
                   : "text-muted-foreground hover:text-foreground",
               )}
+              aria-pressed={activeTab === "feedback"}
               onClick={() => setActiveTab("feedback")}
               type="button"
             >
@@ -234,12 +236,13 @@ export function EvalsPage() {
             </label>
           ) : null}
           <button
+            aria-label="Actualizar"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             onClick={handleRefresh}
             type="button"
           >
             <RefreshCwIcon className={cn("size-3.5", loadingRuns && "animate-spin")} aria-hidden="true" />
-            Actualizar
+            <span className="hidden sm:inline">Actualizar</span>
           </button>
         </div>
       </header>

@@ -10,7 +10,7 @@ export function ThemeToggle() {
 
   return (
     <Button
-      className="size-11 rounded-xl text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground dark:hover:bg-sidebar-accent"
+      className="size-10 rounded-xl md:size-11 text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground dark:hover:bg-sidebar-accent"
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
       size="icon-lg"
       title="Cambiar tema"

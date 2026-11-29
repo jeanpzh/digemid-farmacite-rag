@@ -8,7 +8,7 @@ import {
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   Carousel,
   CarouselContent,
@@ -95,6 +95,42 @@ function CitationSource({
         </span>
       </span>
     </button>
+  );
+}
+
+const PASSAGE_CLAMP_CHARS = 420;
+
+function CitedPassage({ citation }: { citation: Citation }) {
+  const [expanded, setExpanded] = useState(false);
+  const excerpt = citation.excerpt.trim();
+  if (!excerpt) return null;
+  const isLong = excerpt.length > PASSAGE_CLAMP_CHARS;
+  const page = citation.location.pageLabel ?? citation.location.page;
+
+  return (
+    <figure className="rounded-xl border border-border border-l-4 border-l-secondary-foreground bg-card px-4 py-3">
+      <figcaption className="text-[11px] font-semibold uppercase tracking-[0.16em] text-secondary-foreground">
+        Pasaje citado · Página {page}
+      </figcaption>
+      <blockquote
+        className={cn(
+          "mt-2 whitespace-pre-line font-editorial text-[0.98rem] leading-7 text-foreground",
+          isLong && !expanded && "line-clamp-6",
+        )}
+      >
+        {excerpt}
+      </blockquote>
+      {isLong ? (
+        <button
+          aria-expanded={expanded}
+          className="mt-2 rounded-md px-1 py-0.5 text-xs font-medium text-foreground underline underline-offset-4 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-accent"
+          onClick={() => setExpanded((value) => !value)}
+          type="button"
+        >
+          {expanded ? "Mostrar menos" : "Mostrar pasaje completo"}
+        </button>
+      ) : null}
+    </figure>
   );
 }
 
@@ -206,7 +242,7 @@ function SourceContent({
     <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border bg-card/50 px-5 py-5">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-brand-accent">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-secondary-foreground">
             Evidencia {String(activeIndex + 1).padStart(2, "0")} de {String(citations.length).padStart(2, "0")}
           </p>
           <h2 className="mt-2 truncate font-editorial text-xl font-semibold tracking-[-0.025em] text-foreground">
@@ -243,6 +279,7 @@ function SourceContent({
       <div className="min-h-0 w-full flex-1 overflow-y-auto">
         {activeCitation ? (
           <div className="space-y-5 px-4 py-4">
+            <CitedPassage citation={activeCitation} key={`passage-${activeCitation.id}`} />
             <div className="rounded-2xl border border-border bg-card/65 p-2.5 shadow-[0_18px_50px_-38px_rgba(19,36,51,0.35)]">
               <PdfPreview
                 citation={activeCitation}
@@ -284,7 +321,9 @@ export function SourcesPanel({
   onSelect,
 }: SourcesPanelProps) {
   const open = activeCitation !== null;
-  const isMobile = useIsMobile();
+  // Matches the `lg:` breakpoint that reveals the inline <aside>; below it the
+  // evidence opens in a bottom sheet (tablets included).
+  const isCompact = useMediaQuery("(max-width: 1023px)");
 
   useEffect(() => {
     if (!open) return;
@@ -323,7 +362,7 @@ export function SourcesPanel({
           onSelect={onSelect}
         />
       </aside>
-      {open && isMobile ? (
+      {open && isCompact ? (
         <Sheet open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
           <SheetContent
             aria-describedby="mobile-sources-description"
