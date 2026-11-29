@@ -270,7 +270,12 @@ function AssistantParts({
     window.requestAnimationFrame(() => {
       document
         .getElementById(verificationPanelId)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        ?.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+          block: "nearest",
+        });
     });
   }
 
@@ -1084,6 +1089,7 @@ function TurnFeedbackControl({
           <div className="flex flex-wrap gap-1.5">
             {(Object.keys(FEEDBACK_REASON_LABELS) as FeedbackReason[]).map((key) => (
               <button
+                aria-pressed={reason === key}
                 className={cn(
                   "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
                   reason === key
@@ -1099,6 +1105,7 @@ function TurnFeedbackControl({
             ))}
           </div>
           <textarea
+            aria-label="Nota opcional para el equipo de revisión"
             className="min-h-14 w-full rounded-lg border border-input bg-background p-2 text-xs text-foreground"
             onChange={(e) => setComment(e.target.value)}
             placeholder="Nota opcional (no incluyas DNI, teléfono ni datos personales)…"

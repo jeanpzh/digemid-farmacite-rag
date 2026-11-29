@@ -194,7 +194,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
       <div className="mx-auto w-full max-w-4xl space-y-3">
         {photoBusy ? (
           <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground shadow-sm">
-            <Loader2Icon className="size-4 animate-spin text-foreground" />
+            <Loader2Icon className="size-4 animate-spin text-foreground" aria-hidden="true" />
             <span>
               Analizando foto del empaque con visión multimodal (metadatos EXIF eliminados, la foto no se guarda)...
             </span>
@@ -202,10 +202,18 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
         ) : null}
 
         {photoError ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+          <div
+            className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+            role="alert"
+          >
             <span>{photoError}</span>
-            <button onClick={() => setPhotoError(null)} type="button">
-              <XIcon className="size-4" />
+            <button
+              aria-label="Descartar error de la foto"
+              className="flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-rose-500/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+              onClick={() => setPhotoError(null)}
+              type="button"
+            >
+              <XIcon className="size-4" aria-hidden="true" />
             </button>
           </div>
         ) : null}
@@ -226,7 +234,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
               </div>
               <div className="flex items-center gap-1.5">
                 <Button onClick={openPhotoPicker} size="xs" type="button" variant="outline">
-                  <CameraIcon className="mr-1 size-3.5" />
+                  <CameraIcon className="mr-1 size-3.5" aria-hidden="true" />
                   Otra foto
                 </Button>
                 <button
@@ -235,7 +243,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
                   onClick={clearPhotoFlow}
                   type="button"
                 >
-                  <XIcon className="size-4" />
+                  <XIcon className="size-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -247,7 +255,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
                     className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200"
                     key={issue}
                   >
-                    <AlertTriangleIcon className="size-3" />
+                    <AlertTriangleIcon className="size-3" aria-hidden="true" />
                     {QUALITY_ISSUE_LABELS[issue] ?? issue}
                   </span>
                 ))}
@@ -292,9 +300,9 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
                 variant="outline"
               >
                 {rematchBusy ? (
-                  <Loader2Icon className="mr-1 size-3.5 animate-spin" />
+                  <Loader2Icon className="mr-1 size-3.5 animate-spin" aria-hidden="true" />
                 ) : (
-                  <RefreshCwIcon className="mr-1 size-3.5" />
+                  <RefreshCwIcon className="mr-1 size-3.5" aria-hidden="true" />
                 )}
                 Re-buscar
               </Button>
@@ -330,7 +338,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
                         </p>
                       </div>
                       <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                        <CheckCircle2Icon className="size-3.5" />
+                        <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
                         Confirmar presentación
                       </span>
                     </button>
@@ -353,7 +361,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-200">
-                <CheckCircle2Icon className="size-4" />
+                <CheckCircle2Icon className="size-4" aria-hidden="true" />
                 Confirmado: {confirmedProduct.display_name}
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -376,7 +384,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
               onClick={clearPhotoFlow}
               type="button"
             >
-              <XIcon className="size-3.5" />
+              <XIcon className="size-3.5" aria-hidden="true" />
             </button>
           </div>
         ) : null}
@@ -433,6 +441,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
                       ? "bg-foreground text-background"
                       : "text-muted-foreground hover:text-foreground",
                   )}
+                  aria-pressed={language === "es"}
                   disabled={isLoading}
                   onClick={() => setLanguage("es")}
                   type="button"
@@ -446,6 +455,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
                       ? "bg-foreground text-background"
                       : "text-muted-foreground hover:text-foreground",
                   )}
+                  aria-pressed={language === "quz"}
                   disabled={isLoading}
                   onClick={() => setLanguage("quz")}
                   title="Quechua Sureño (Cusco-Collao) con referencia clínica en español"

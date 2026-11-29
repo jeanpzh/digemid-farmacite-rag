@@ -236,9 +236,9 @@ function ConversationPage() {
         <div className="flex min-w-0 items-center gap-3 text-sm">
           <span className="shrink-0 font-medium text-muted-foreground">Consultas</span>
           <span aria-hidden="true" className="text-border">/</span>
-          <span className="truncate font-semibold tracking-[-0.02em] text-foreground">
+          <h1 className="truncate font-semibold tracking-[-0.02em] text-foreground">
             {consultationTitle}
-          </span>
+          </h1>
         </div>
         <div className="flex shrink-0 items-center gap-3">
           <button
