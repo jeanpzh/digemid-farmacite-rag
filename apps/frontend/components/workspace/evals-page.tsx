@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { FeedbackQueuePanel } from "@/components/workspace/feedback-queue-panel";
 import { cn } from "@/lib/utils";
 import {
   evalRunDetailResponseSchema,
@@ -63,6 +64,7 @@ function scoreTextTone(value: number | null | undefined): string {
 }
 
 export function EvalsPage() {
+  const [activeTab, setActiveTab] = useState<"runs" | "feedback">("runs");
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [results, setResults] = useState<EvalResult[]>([]);
@@ -186,12 +188,35 @@ export function EvalsPage() {
         <div className="flex min-w-0 items-center gap-3 text-sm">
           <span className="shrink-0 font-medium text-muted-foreground">Evaluaciones</span>
           <span aria-hidden="true" className="text-border">/</span>
-          <span className="truncate font-semibold tracking-[-0.02em] text-foreground">
-            RAGAS · Calidad y latencia
-          </span>
+          <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
+            <button
+              className={cn(
+                "rounded-md px-2.5 py-1 font-medium transition-colors",
+                activeTab === "runs"
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => setActiveTab("runs")}
+              type="button"
+            >
+              Corridas RAGAS
+            </button>
+            <button
+              className={cn(
+                "rounded-md px-2.5 py-1 font-medium transition-colors",
+                activeTab === "feedback"
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => setActiveTab("feedback")}
+              type="button"
+            >
+              Cola de feedback
+            </button>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
-          {runs.length > 0 ? (
+          {activeTab === "runs" && runs.length > 0 ? (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="hidden sm:inline">Corrida:</span>
               <select
@@ -221,6 +246,10 @@ export function EvalsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+          {activeTab === "feedback" ? (
+            <FeedbackQueuePanel />
+          ) : (
+            <>
           {error ? (
             <div
               className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-foreground"
@@ -507,6 +536,8 @@ export function EvalsPage() {
               </section>
             </>
           ) : null}
+            </>
+          )}
         </div>
       </div>
     </div>
