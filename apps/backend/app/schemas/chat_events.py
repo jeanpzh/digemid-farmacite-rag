@@ -127,14 +127,16 @@ class TurnMetricsReported(BaseModel):
     pricing_date: str | None = None
     cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None
     answer_source: Literal["rag", "cache", "medicine_card", "comparison", "safety_triage"] | None = None
+    language: Literal["es", "quz"] | None = None
+    reading_level: Literal["standard", "plain"] | None = None
+    rewritten_query: str | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         data = handler(self)
-        if data.get("cache_status") is None:
-            data.pop("cache_status", None)
-        if data.get("answer_source") is None:
-            data.pop("answer_source", None)
+        for optional_key in ("cache_status", "answer_source", "language", "reading_level", "rewritten_query"):
+            if data.get(optional_key) is None:
+                data.pop(optional_key, None)
         return data
 
 
