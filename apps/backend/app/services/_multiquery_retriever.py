@@ -235,11 +235,13 @@ class MultiqueryRetriever(BaseRetriever):
         if self.query_router is not None:
             return await self._retrieve_with_router(query, history=history)
 
-        generated_queries = await self.queries_generator.generate_queries(
-            query,
-            history=history,
-        )
-        queries = list(dict.fromkeys([query, *generated_queries]))
+        queries = [query]
+        if self.queries_generator is not None:
+            generated_queries = await self.queries_generator.generate_queries(
+                query,
+                history=history,
+            )
+            queries = list(dict.fromkeys([query, *generated_queries]))
         all_vector, all_lexical = await self._search_branches(queries)
         combined = self._combine_candidates(all_vector, all_lexical)
         return await self._finalize_documents(query, combined)
