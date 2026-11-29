@@ -18,6 +18,7 @@ from app.routers.documents import router as documents_router
 from app.routers.evaluations import router as evaluations_router
 from app.routers.medicine_cards import router as medicine_cards_router
 from app.routers.medicine_photo import router as medicine_photo_router
+from app.routers.voice import router as voice_router
 from app.infraestructure.embeddings import create_embedding_service
 from app.infraestructure.llm import create_judge_model, create_model, create_router_model
 from app.infraestructure.vector_store import create_vector_store
@@ -31,6 +32,7 @@ from app.services.medicine_card_store import MedicineCardStore
 from app.services.medicine_comparison import MedicineComparisonService
 from app.services.medicine_photo import MedicinePhotoService
 from app.services.ragas_evaluator import RagasEvaluator
+from app.services.voice import VoiceService
 from app.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -114,6 +116,7 @@ async def lifespan(app: FastAPI):
         if settings.medicine_photo_enabled
         else None
     )
+    app.state.voice_service = VoiceService(settings) if settings.voice_enabled else None
     source_worker = asyncio.create_task(process_source_uploads()) if settings.source_library_enabled else None
     try:
         yield
@@ -151,6 +154,7 @@ app.include_router(documents_router, prefix="/api/v1")
 app.include_router(evaluations_router, prefix="/api/v1")
 app.include_router(medicine_cards_router, prefix="/api/v1")
 app.include_router(medicine_photo_router, prefix="/api/v1")
+app.include_router(voice_router, prefix="/api/v1")
 
 @app.get("/api/v1/health")
 async def health() -> dict[str, str]:

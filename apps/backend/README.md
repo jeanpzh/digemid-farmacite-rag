@@ -103,3 +103,101 @@ New PDFs enter review and are indexed in a staging collection. Publishing
 makes the selected document available to chat. Approving a replacement swaps
 only those two document versions in one transaction. A new upload or retry
 does not need the `reindex-embeddings` command.
+
+## Spanish voice
+
+Enable `VOICE_ENABLED=true` for microphone dictation and on-demand answer playback.
+The composer shows the transcript for correction before the user sends it through
+`POST /api/v1/chat`. Playback of cited answers waits for claim verification and
+is unavailable when the report has alerts, unchecked claims, or an error.
+Urgent responses start with the emergency guidance and phone numbers.
+The microphone requires HTTPS or localhost. Quechua responses have no audio
+playback, and dictation supports Spanish.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `VOICE_ENABLED` | `false` | Enable both speech endpoints |
+| `VOICE_AWS_REGION` | `us-east-1` | Region for Transcribe, its optional vocabulary, and Polly |
+| `VOICE_TRANSCRIBE_LANGUAGE` | `es-US` | `es-US`, `es-ES`, or `es-MX` in supported streaming Regions |
+| `VOICE_POLLY_VOICE_ID` | `Lupe` | `Lupe` or `Pedro` (US), `Mia` or `Andres` (Mexico), `Lucia` or `Sergio` (Spain), or `Carlos` (US, generative only) |
+| `VOICE_POLLY_ENGINE` | `neural` | `neural` or `generative`. Check voice and Region support before changing. |
+| `VOICE_CUSTOM_VOCABULARY` | empty | Optional Transcribe vocabulary in `READY` state with the same language and Region |
+| `VOICE_MAX_RECORDING_SECONDS` | `20` | Range 1–30 s. The default limit is 640,044 bytes including the WAV header. |
+| `VOICE_MAX_SPEECH_CHARS` | `12000` | Range 3,000–24,000 characters per answer before normalization |
+
+`GET /api/v1/voice/status` exposes feature availability and the recording limit.
+`POST /api/v1/voice/transcribe` accepts a raw `audio/wav` body with mono 16 kHz,
+16-bit PCM and a 44-byte WAV header. The backend validates the body in memory,
+then sends the PCM to Transcribe over a SigV4 WebSocket in 100 ms frames and
+returns the final segments as `{"transcript":"…"}`. Allow outbound TCP 8443 to
+the Transcribe streaming endpoint and TCP 443 to Polly. The Python streaming
+SDK's CRT version conflicts with the project's Botocore CRT pin. The integration
+uses the documented WebSocket protocol and Botocore's SigV4 query signer.
+[Transcribe streaming formats](https://docs.aws.amazon.com/transcribe/latest/dg/streaming.html),
+[WebSocket protocol](https://docs.aws.amazon.com/transcribe/latest/dg/streaming-setting-up.html),
+[Python SDK v4](https://docs.aws.amazon.com/sdk-for-python/v4/reference/clients/transcribe-streaming/),
+[supported languages](https://docs.aws.amazon.com/transcribe/latest/dg/supported-languages.html).
+
+`POST /api/v1/voice/speak` accepts `{"text":"…","urgent":false}` and streams
+`audio/pcm` (signed 16-bit little-endian, mono, 16 kHz). It removes citation
+markers from speech, expands dose notation, and reads ambiguous numeric
+separators aloud with a prompt to check the written answer. Plain-text requests
+are capped at 2,500 characters per Polly call, within the API allowance of
+3,000 billed and 6,000 total characters. SSML support varies by engine.
+[Polly voices](https://docs.aws.amazon.com/polly/latest/dg/available-voices.html),
+[neural Regions](https://docs.aws.amazon.com/polly/latest/dg/neural-voices.html),
+[generative Regions](https://docs.aws.amazon.com/polly/latest/dg/generative-voices.html),
+[Polly quotas](https://docs.aws.amazon.com/polly/latest/dg/limits.html),
+[SSML support](https://docs.aws.amazon.com/polly/latest/dg/supportedtags.html).
+
+Each voice POST has the same 10 requests per minute per IP limit as chat.
+Application voice logs contain stage durations, time to first Polly audio byte,
+and transcript length and a hash prefix. Audio is processed in memory. Configure
+any ingress proxy to avoid temporary-file buffering for uploads and to forward
+Polly chunks as they arrive. Disable request-body and wire-level logging for
+voice traffic. AWS Organizations supports a service-improvement content opt-out
+for both services. [AWS AI services opt-out policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out_all.html).
+
+### AWS permissions and vocabulary setup
+
+The runtime identity from `AWS_PROFILE` or an IAM role needs
+`transcribe:StartStreamTranscriptionWebSocket` and `polly:SynthesizeSpeech`
+with `Resource: "*"`. The runtime needs only these two speech permissions.
+[Transcribe IAM actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_transcribe.html),
+[Polly IAM permissions](https://docs.aws.amazon.com/polly/latest/dg/api-permissions-reference.html).
+
+Custom vocabulary is optional. From `apps/backend`, generate it using the
+configured database and collection. The generator reads reviewed cards tied to
+current published document revisions and falls back to published filenames when
+a reviewed card is unavailable. Inspect the generated terms before uploading.
+
+```bash
+uv run voice-vocabulary build digemid-vocabulary.txt
+aws s3 cp digemid-vocabulary.txt s3://YOUR-BUCKET/transcribe/digemid-vocabulary.txt --region us-east-1
+uv run voice-vocabulary register --name digemid-es-us --s3-uri s3://YOUR-BUCKET/transcribe/digemid-vocabulary.txt
+uv run voice-vocabulary status --name digemid-es-us
+```
+
+Use an existing bucket in `VOICE_AWS_REGION`. The operator needs
+`s3:PutObject` and `s3:GetObject` on the vocabulary object and
+`transcribe:CreateVocabulary`, `transcribe:UpdateVocabulary`, and
+`transcribe:GetVocabulary` for vocabulary management. Add `--update` to replace
+an existing vocabulary. Set `VOICE_CUSTOM_VOCABULARY=digemid-es-us` after the
+status reports `READY`. Use the same `VOICE_TRANSCRIBE_LANGUAGE` for registration
+and transcription. To reproduce the [small checked-in seed](evals/digemid_voice_vocabulary.txt)
+from benchmark filenames without querying Supabase, run
+`uv run voice-vocabulary build digemid-vocabulary.txt --benchmark-seed`.
+[Custom vocabulary table format](https://docs.aws.amazon.com/transcribe/latest/dg/custom-vocabulary-create-table.html),
+[CreateVocabulary](https://docs.aws.amazon.com/transcribe/latest/APIReference/API_CreateVocabulary.html).
+
+### Voice benchmark
+
+With AWS credentials and a registered vocabulary, run
+`uv run benchmark-voice --vocabulary digemid-es-us`. The script synthesizes
+Spanish questions once and transcribes identical clips with and without the
+vocabulary. It reports word error rate, medicine-name accuracy, p50/p95
+transcription and Polly time to first audio byte, and emergency recall against
+the chat triage service's rules and fallback. It exits nonzero if an emergency
+case fails in either condition. No database connection is needed for this
+benchmark. Synthetic Polly audio is optimistic compared with recordings from
+real users with different accents, microphones and background noise.
