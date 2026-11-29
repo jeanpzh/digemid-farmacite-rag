@@ -330,6 +330,7 @@ function SafetyTriageBanner({ safety }: { safety: SafetyTriage }) {
 function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
   const [expanded, setExpanded] = useState(false);
   const summary = summarizeTurnMetrics(metrics);
+  const isMedicineCard = metrics.answer_source === "medicine_card";
   const cacheLabel =
     metrics.cache_status === "exact_hit"
       ? "Caché exacta"
@@ -346,6 +347,11 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
         type="button"
       >
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
+          {isMedicineCard ? (
+            <span className="rounded-md border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+              Ficha verificada
+            </span>
+          ) : null}
           {cacheLabel ? (
             <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
               {cacheLabel}
