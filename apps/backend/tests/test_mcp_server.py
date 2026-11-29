@@ -17,6 +17,7 @@ from app.services.mcp_service import (
     ClientQuotaLimiter,
     DigemidMcpService,
     redact_query_for_log,
+    truncate_excerpt,
 )
 
 
@@ -146,3 +147,120 @@ def test_build_mcp_server_registers_three_read_only_tools():
         assert tool.annotations is not None
         assert tool.annotations.read_only_hint is True
         assert tool.annotations.destructive_hint is False
+
+
+def test_truncate_excerpt_short_text_unchanged():
+    short = "Paracetamol 500 mg cada 6 horas. No exceder de 3 g al día."
+    assert truncate_excerpt(short, MAX_EXCERPT_CHARS) == short
+    assert truncate_excerpt(short, len(short)) == short
+
+
+def test_truncate_excerpt_prefers_sentence_boundary_and_marks_ellipsis():
+    text = (
+        "Administrar 500 mg cada 6 horas por vía oral. "
+        "No exceder de 3 g al día en adultos. "
+        "En pacientes con insuficiencia hepática grave el uso está contraindicado "
+        "y se requiere supervisión médica estricta durante todo el tratamiento."
+    )
+    res = truncate_excerpt(text, max_chars=95)
+    assert len(res) <= 95
+    assert res.endswith("…")
+    assert res == "Administrar 500 mg cada 6 horas por vía oral. No exceder de 3 g al día en adultos.…"
+
+
+def test_truncate_excerpt_never_splits_numbers_or_units():
+    cases = [
+        ("Dosis habitual recomendada para adultos es de 500 mg cada seis horas", "500 mg"),
+        ("La dosis máxima diaria no debe superar 3 g en pacientes adultos sanos", "3 g"),
+        ("En población pediátrica administrar hasta 60 mg/kg distribuidos en tomas", "60 mg/kg"),
+        ("Concentración plasmática observada de 3,5 en el estudio clínico oficial", "3,5"),
+        ("Dosis de carga inicial de 1.000 mg administrada por vía oral con agua", "1.000 mg"),
+    ]
+    for text, token in cases:
+        tok_start = text.index(token)
+        tok_end = tok_start + len(token)
+        # Sweep max_chars across every cut point that would fall inside `token` (accounting for "…").
+        for cut_inside in range(tok_start + 1, tok_end):
+            max_chars = cut_inside + 1
+            res = truncate_excerpt(text, max_chars=max_chars)
+            assert len(res) <= max_chars
+            assert res.endswith("…")
+            body = res[:-1]
+            # The protected token must either be completely absent or completely intact.
+            partial_prefix = token[: cut_inside - tok_start]
+            if partial_prefix.strip():
+                assert not body.endswith(partial_prefix.rstrip()), (
+                    f"Split protected token {token!r} at max_chars={max_chars}: {res!r}"
+                )
+
+
+def test_truncate_excerpt_query_window_keeps_fact_past_budget():
+    lead = (
+        "Ficha técnica oficial DIGEMID para paracetamol 500 mg tabletas recubiertas. "
+        "Indicaciones terapéuticas generales para el alivio sintomático del dolor leve a moderado "
+        "y estados febriles de origen diverso en población general. "
+        "Forma farmacéutica sólida de administración oral con absorción gastrointestinal rápida "
+        "y metabolismo predominantemente hepático mediante conjugación con ácido glucurónico y sulfato. "
+        "Información adicional sobre excipientes y presentación comercial autorizada. "
+    )
+    clinical_fact = "No exceder de 3 g al día en adultos ni 60 mg/kg en niños menores de 12 años."
+    tail = (
+        " Conservar a temperatura no mayor de 30 °C en lugar seco y fuera del alcance de los niños. "
+        "Para mayor información consulte el inserto completo aprobado por la autoridad sanitaria "
+        "y reporte cualquier sospecha de reacción adversa al sistema nacional de farmacovigilancia "
+        "correspondiente en el territorio peruano."
+    )
+    full_text = lead + clinical_fact + tail
+    assert full_text.index(clinical_fact) > MAX_EXCERPT_CHARS
+
+    res = truncate_excerpt(
+        full_text,
+        max_chars=MAX_EXCERPT_CHARS,
+        query="¿Cuál es la dosis en niños menores de 12 años? No exceder 3 g",
+    )
+    assert len(res) <= MAX_EXCERPT_CHARS
+    assert clinical_fact in res
+    assert res.startswith("…")
+    assert res.endswith("…")
+
+
+def test_invalid_calls_do_not_consume_quota():
+    class OkRetriever:
+        async def ainvoke(self, query: str, *, history: str = "") -> list[Document]:
+            return _fake_docs(1)
+
+    card_store = MagicMock()
+    card_store._load_live_reviewed_cards.return_value = []
+
+    svc = DigemidMcpService(
+        retriever=OkRetriever(),
+        db_engine=MagicMock(),
+        card_store=card_store,
+        quota_per_minute=2,
+    )
+
+    # Search: 2 invalid calls (equal to quota=2) must NOT exhaust quota for subsequent valid calls.
+    assert asyncio.run(svc.search_digemid("   ", client_id="c-search")).status == "invalid_input"
+    assert (
+        asyncio.run(svc.search_digemid("x" * (MAX_QUERY_CHARS + 1), client_id="c-search")).status
+        == "invalid_input"
+    )
+    assert asyncio.run(svc.search_digemid("paracetamol", client_id="c-search")).status == "ok"
+    assert asyncio.run(svc.search_digemid("ibuprofeno", client_id="c-search")).status == "ok"
+    assert (
+        asyncio.run(svc.search_digemid("naproxeno", client_id="c-search")).status
+        == "quota_exceeded"
+    )
+
+    # Medicine card: 2 invalid calls must NOT exhaust quota for subsequent valid calls.
+    assert asyncio.run(svc.get_medicine_card("", client_id="c-card")).status == "invalid_input"
+    assert (
+        asyncio.run(svc.get_medicine_card("y" * (MAX_QUERY_CHARS + 1), client_id="c-card")).status
+        == "invalid_input"
+    )
+    assert asyncio.run(svc.get_medicine_card("paracetamol", client_id="c-card")).status == "not_found"
+    assert asyncio.run(svc.get_medicine_card("ibuprofeno", client_id="c-card")).status == "not_found"
+    assert (
+        asyncio.run(svc.get_medicine_card("naproxeno", client_id="c-card")).status
+        == "quota_exceeded"
+    )
