@@ -2,7 +2,12 @@
 
 import { CitationPart } from "@/components/workspace/citation-part";
 import type { ChatMessage } from "@/components/workspace/workspace-provider";
-import type { Citation, SafetyTriage, TurnMetrics } from "@/lib/validation/rag-stream";
+import type {
+  Citation,
+  ComparisonReady,
+  SafetyTriage,
+  TurnMetrics,
+} from "@/lib/validation/rag-stream";
 import {
   citationLabelFromHref,
   citationRemarkPlugin,
@@ -110,6 +115,18 @@ export function getAssistantSafety(
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index];
     if (part.type === "data-safety") {
+      return part.data;
+    }
+  }
+  return null;
+}
+
+export function getAssistantComparison(
+  parts: ChatMessage["parts"],
+): ComparisonReady | null {
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part.type === "data-comparison") {
       return part.data;
     }
   }
