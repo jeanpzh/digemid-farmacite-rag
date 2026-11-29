@@ -17,6 +17,7 @@ from app.scripts.index_to_rag import index_uploaded_documents
 from app.routers.documents import router as documents_router
 from app.routers.evaluations import router as evaluations_router
 from app.routers.medicine_cards import router as medicine_cards_router
+from app.routers.medicine_photo import router as medicine_photo_router
 from app.infraestructure.embeddings import create_embedding_service
 from app.infraestructure.llm import create_judge_model, create_model, create_router_model
 from app.infraestructure.vector_store import create_vector_store
@@ -28,6 +29,7 @@ from app.services.feedback_store import FeedbackStore
 from app.services.medicine_card_extractor import MedicineCardExtractor
 from app.services.medicine_card_store import MedicineCardStore
 from app.services.medicine_comparison import MedicineComparisonService
+from app.services.medicine_photo import MedicinePhotoService
 from app.services.ragas_evaluator import RagasEvaluator
 from app.settings import settings
 
@@ -101,6 +103,17 @@ async def lifespan(app: FastAPI):
         collection=settings.vector_collection,
         enabled=settings.medicine_comparison_enabled,
     )
+    app.state.medicine_photo_service = (
+        MedicinePhotoService(
+            db_engine=metadata_engine,
+            card_store=app.state.medicine_card_store,
+            collection=settings.vector_collection,
+            vision_model_id=settings.vision_model_name,
+            region_name=settings.aws_region,
+        )
+        if settings.medicine_photo_enabled
+        else None
+    )
     source_worker = asyncio.create_task(process_source_uploads()) if settings.source_library_enabled else None
     try:
         yield
@@ -137,6 +150,7 @@ app.include_router(document_library_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
 app.include_router(evaluations_router, prefix="/api/v1")
 app.include_router(medicine_cards_router, prefix="/api/v1")
+app.include_router(medicine_photo_router, prefix="/api/v1")
 
 @app.get("/api/v1/health")
 async def health() -> dict[str, str]:
