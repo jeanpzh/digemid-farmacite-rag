@@ -17,6 +17,7 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { formatCostUsd, formatDurationMs } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
@@ -60,6 +61,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
     stop,
   } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
 
   const [photoBusy, setPhotoBusy] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
@@ -179,7 +181,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "relative z-20 shrink-0 border-t border-border bg-card/60 px-5 pt-4 pb-[calc(0.85rem+env(safe-area-inset-bottom))] md:px-8 md:pb-4",
+        "relative z-20 shrink-0 border-t border-border bg-card/60 px-4 pt-4 pb-[calc(0.85rem+env(safe-area-inset-bottom))] md:px-8 md:pb-4",
         className,
       )}
     >
@@ -404,7 +406,9 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
               placeholder={
                 confirmedProduct
                   ? `Pregunta sobre ${confirmedProduct.display_name}...`
-                  : "Pregunte sobre normativa, registros, compare medicamentos o suba una foto de la caja..."
+                  : isMobile
+                    ? "Pregunte o compare medicamentos..."
+                    : "Pregunte sobre normativa, registros, compare medicamentos o suba una foto de la caja..."
               }
               rows={1}
               value={input}

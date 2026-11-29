@@ -47,25 +47,25 @@ export function WorkspaceSidebar() {
     <>
       <aside
         aria-label="Acciones de consulta"
-        className="flex w-20 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
+        className="flex h-14 w-full shrink-0 flex-row items-center border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:h-auto md:w-20 md:flex-col md:items-stretch md:border-r md:border-b-0"
       >
-        <div className="flex h-16 items-center justify-center border-b border-sidebar-border">
+        <div className="hidden h-16 items-center justify-center border-b border-sidebar-border md:flex">
           <Link aria-label="Inicio DIGEMID" href="/chat">
             <BrandLogo aria-hidden="true" className="size-10 rounded-lg" />
           </Link>
         </div>
-        <div className="flex flex-1 flex-col items-center gap-3 px-3 py-5">
+        <div className="flex min-w-0 flex-1 flex-row items-center gap-1.5 px-2 md:flex-col md:gap-3 md:px-3 md:py-5">
           <Button
             aria-label="Nueva conversación"
-            className="size-11 rounded-xl bg-brand-accent text-brand-accent-foreground shadow-[0_10px_28px_-16px_rgba(142,137,123,0.9)] hover:bg-brand-accent/90 hover:text-brand-accent-foreground"
+            className="size-10 shrink-0 rounded-xl bg-brand-accent md:size-11 text-brand-accent-foreground shadow-[0_10px_28px_-16px_rgba(142,137,123,0.9)] hover:bg-brand-accent/90 hover:text-brand-accent-foreground"
             onClick={() => setConfirmNewConversation(true)}
             title="Nueva conversación"
             type="button"
           >
             <PlusIcon aria-hidden="true" />
           </Button>
-          <div className="my-1 h-px w-8 bg-sidebar-border" />
-          <nav aria-label="Navegación principal" className="flex flex-col items-center gap-2">
+          <div aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-sidebar-border md:mx-0 md:my-1 md:h-px md:w-8" />
+          <nav aria-label="Navegación principal" className="flex flex-row items-center gap-1 md:flex-col md:gap-2">
             {workspaceLinks.map(({ href, label, icon: Icon }) => {
               const isActive = pathname === href || pathname?.startsWith(`${href}/`);
 
@@ -74,7 +74,7 @@ export function WorkspaceSidebar() {
                   aria-current={isActive ? "page" : undefined}
                   aria-label={label}
                   className={cn(
-                    "flex size-11 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring",
+                    "flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors md:size-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring",
                     isActive
                       ? "bg-sidebar-accent text-sidebar-foreground ring-1 ring-sidebar-border"
                       : "text-sidebar-foreground/65 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
@@ -89,7 +89,7 @@ export function WorkspaceSidebar() {
             })}
           </nav>
         </div>
-        <div className="flex justify-center pb-5">
+        <div className="flex shrink-0 justify-center pr-2 md:pr-0 md:pb-5">
           <ThemeToggle />
         </div>
       </aside>

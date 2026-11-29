@@ -232,10 +232,10 @@ function ConversationPage() {
 
   return (
     <div ref={pageRef} className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex h-15 shrink-0 items-center justify-between gap-4 border-b border-border bg-card/65 px-5 md:px-7">
+      <header className="flex h-15 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/65 px-4 md:px-7">
         <div className="flex min-w-0 items-center gap-3 text-sm">
-          <span className="shrink-0 font-medium text-muted-foreground">Consultas</span>
-          <span aria-hidden="true" className="text-border">/</span>
+          <span className="hidden shrink-0 font-medium text-muted-foreground sm:inline">Consultas</span>
+          <span aria-hidden="true" className="hidden text-border sm:inline">/</span>
           <h1 className="truncate font-semibold tracking-[-0.02em] text-foreground">
             {consultationTitle}
           </h1>
