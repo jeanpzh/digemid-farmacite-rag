@@ -3,6 +3,7 @@ from fastapi import Request
 from app.services.chat import ChatService
 from app.services.citation_verifier import CitationVerifier
 from app.services.eval_store import EvalStore
+from app.services.feedback_store import FeedbackStore
 from app.services.ragas_evaluator import RagasEvaluator
 
 
@@ -16,6 +17,12 @@ def get_eval_store(
     request: Request,
 ) -> EvalStore:
     return request.app.state.eval_store
+
+
+def get_feedback_store(
+    request: Request,
+) -> FeedbackStore:
+    return request.app.state.feedback_store
 
 
 def get_ragas_evaluator(

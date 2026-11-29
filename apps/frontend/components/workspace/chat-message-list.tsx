@@ -14,6 +14,7 @@ import {
   CoinsIcon,
   HelpCircleIcon,
   ShieldCheckIcon,
+  ThumbsDownIcon,
   XCircleIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -40,6 +41,11 @@ import {
 } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
 import type { CitationVerificationState, CitationVerdictKind } from "@/lib/validation/citation-verification";
+import {
+  FEEDBACK_REASON_LABELS,
+  feedbackSubmitResponseSchema,
+  type FeedbackReason,
+} from "@/lib/validation/feedback";
 import type {
   Citation,
   RetrievalStatus,
@@ -122,6 +128,7 @@ export function ChatMessageList({
                   message={message}
                   isRetrieving={retrievalStatus?.state === "active"}
                   onCitationClick={onCitationClick}
+                  question={getPriorUserQuestion(messages, messageIndex)}
                 />
               ) : (
                 message.parts.map((part, index) =>
@@ -169,6 +176,19 @@ export function ChatMessageList({
   );
 }
 
+function getPriorUserQuestion(messages: ChatMessage[], index: number): string {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      return messages[i].parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("")
+        .trim();
+    }
+  }
+  return "";
+}
+
 function AssistantParts({
   active,
   activeCitationId,
@@ -177,6 +197,7 @@ function AssistantParts({
   message,
   isRetrieving,
   onCitationClick,
+  question,
 }: {
   active: boolean;
   activeCitationId: string | null;
@@ -189,6 +210,7 @@ function AssistantParts({
     citations: Citation[],
     messageId: string,
   ) => void;
+  question: string;
 }) {
   const citations = getAssistantCitations(message.parts);
   const metrics = getAssistantMetrics(message.parts);
@@ -237,6 +259,14 @@ function AssistantParts({
         />
       ) : null}
       {evaluation ? <TurnEvaluationBadge evaluation={evaluation} /> : null}
+      {!isPending && text && question ? (
+        <TurnFeedbackControl
+          answer={text}
+          citations={citations}
+          question={question}
+          turnId={message.id}
+        />
+      ) : null}
       {!isStreaming && citations.length ? (
         <CitationSummary
           activeCitationId={activeCitationId}
@@ -705,6 +735,144 @@ function TurnEvaluationBadge({ evaluation }: { evaluation: TurnEvalState }) {
               Juez: {judgeModel}
             </p>
           ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TurnFeedbackControl({
+  answer,
+  citations,
+  question,
+  turnId,
+}: {
+  answer: string;
+  citations: Citation[];
+  question: string;
+  turnId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<FeedbackReason>("wrong_source");
+  const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState<{
+    draftId: number;
+    merged: boolean;
+  } | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  if (submitted) {
+    return (
+      <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-foreground">
+        <CheckCircle2Icon className="size-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+        <span>
+          Reporte enviado a /evals · Borrador #{submitted.draftId}
+          {submitted.merged ? " (fusionado con reporte similar)" : ""}
+        </span>
+      </div>
+    );
+  }
+
+  async function handleSubmit() {
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const response = await fetch("/api/v1/evaluations/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          turn_id: turnId,
+          reason_category: reason,
+          question,
+          observed_answer: answer,
+          observed_citations: citations.map((c) => ({
+            label: c.label,
+            chunk_id: c.source.chunkId,
+            document_id: c.source.documentId,
+            document_version: c.source.documentVersion,
+            filename: c.source.filename,
+            page: c.location.page,
+          })),
+          user_comment: comment.trim(),
+        }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const parsed = feedbackSubmitResponseSchema.parse(await response.json());
+      setSubmitted({
+        draftId: parsed.draft.id,
+        merged: parsed.merged_duplicate,
+      });
+      setOpen(false);
+    } catch {
+      setSubmitError("No se pudo registrar el reporte. Inténtalo nuevamente.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <button
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        onClick={() => setOpen((prev) => !prev)}
+        type="button"
+      >
+        <ThumbsDownIcon className="size-3.5" aria-hidden="true" />
+        <span>Reportar problema</span>
+      </button>
+
+      {open ? (
+        <div className="space-y-3 rounded-xl border border-border bg-card p-3.5 text-xs">
+          <p className="font-medium text-foreground">
+            ¿Qué falló en esta respuesta? Se enviará a la cola de revisión en /evals.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {(Object.keys(FEEDBACK_REASON_LABELS) as FeedbackReason[]).map((key) => (
+              <button
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  reason === key
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-foreground hover:bg-muted",
+                )}
+                key={key}
+                onClick={() => setReason(key)}
+                type="button"
+              >
+                {FEEDBACK_REASON_LABELS[key]}
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="min-h-14 w-full rounded-lg border border-input bg-background p-2 text-xs text-foreground"
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Nota opcional (no incluyas DNI, teléfono ni datos personales)…"
+            value={comment}
+          />
+          {submitError ? (
+            <p className="text-destructive" role="alert">
+              {submitError}
+            </p>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <button
+              className="rounded-lg bg-foreground px-3 py-1.5 font-medium text-background disabled:opacity-50"
+              disabled={submitting}
+              onClick={() => void handleSubmit()}
+              type="button"
+            >
+              {submitting ? "Enviando…" : "Enviar a revisión"}
+            </button>
+            <button
+              className="rounded-lg border border-border px-3 py-1.5 text-muted-foreground hover:bg-muted"
+              onClick={() => setOpen(false)}
+              type="button"
+            >
+              Cancelar
+            </button>
+          </div>
         </div>
       ) : null}
     </div>
