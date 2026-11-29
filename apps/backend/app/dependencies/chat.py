@@ -16,22 +16,18 @@ from app.services.vector_retriever import VectorRetriever
 from app.settings import RetrievalMode, settings
 
 
-def create_chat_service(
-    model,
+def create_retriever(
     vector_store,
     metadata_engine=None,
-    router_model=None,
     *,
+    router_model=None,
     max_distance: float = settings.retrieval_max_distance,
     min_results: int = settings.retrieval_min_results,
     expansion_max_queries: int = settings.retrieval_expansion_max_queries,
     retrieval_mode: RetrievalMode = settings.retrieval_mode,
     reranker=None,
-    use_cache: bool = True,
-    use_medicine_cards: bool = True,
-    use_comparison: bool = True,
-) -> ChatService:
-    effective_router_model = router_model or model
+) -> MultiqueryRetriever:
+    """Build shared retrieval. Omitting the router model enables direct search."""
     use_lexical = retrieval_mode in ("hybrid", "hybrid_rerank") and metadata_engine is not None
     vector_k = settings.hybrid_candidate_limit if use_lexical else 5
 
@@ -55,7 +51,7 @@ def create_chat_service(
             credentials_profile_name=settings.aws_profile,
         )
 
-    retriever = MultiqueryRetriever(
+    return MultiqueryRetriever(
         vector_retriever=VectorRetriever(
             vector_store,
             k=vector_k,
@@ -64,8 +60,8 @@ def create_chat_service(
         ),
         lexical_retriever=lexical_retriever,
         reranker=effective_reranker,
-        query_router=QueryRouter(model=effective_router_model),
-        queries_generator=QueryGenerator(model=effective_router_model),
+        query_router=QueryRouter(model=router_model) if router_model is not None else None,
+        queries_generator=QueryGenerator(model=router_model) if router_model is not None else None,
         retrieval_mode=retrieval_mode,
         rrf_k=settings.hybrid_rrf_k,
         candidate_limit=settings.hybrid_candidate_limit,
@@ -76,6 +72,33 @@ def create_chat_service(
         expansion_max_queries=expansion_max_queries,
     )
 
+
+def create_chat_service(
+    model,
+    vector_store,
+    metadata_engine=None,
+    router_model=None,
+    *,
+    max_distance: float = settings.retrieval_max_distance,
+    min_results: int = settings.retrieval_min_results,
+    expansion_max_queries: int = settings.retrieval_expansion_max_queries,
+    retrieval_mode: RetrievalMode = settings.retrieval_mode,
+    reranker=None,
+    use_cache: bool = True,
+    use_medicine_cards: bool = True,
+    use_comparison: bool = True,
+) -> ChatService:
+    effective_router_model = router_model or model
+    retriever = create_retriever(
+        vector_store=vector_store,
+        metadata_engine=metadata_engine,
+        router_model=effective_router_model,
+        max_distance=max_distance,
+        min_results=min_results,
+        expansion_max_queries=expansion_max_queries,
+        retrieval_mode=retrieval_mode,
+        reranker=reranker,
+    )
     response_generator = ResponseGenerator(model=model)
 
     answer_cache = (

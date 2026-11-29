@@ -55,6 +55,7 @@ Listens on `http://localhost:8000`. Verify with `curl -fsS http://localhost:8000
 | `RETRIEVAL_MIN_RESULTS` | `3` | Min passing hits before adaptive expansion triggers |
 | `RETRIEVAL_MAX_RESULTS` | `12` | Max returned chunks |
 | `RETRIEVAL_EXPANSION_MAX_QUERIES` | `3` | Hard cap on targeted expansion queries (1 DB pool wave) |
+| `MCP_QUERY_ROUTING` | `direct` | `direct` searches the supplied standalone query once. `routed` enables query rewriting and adaptive expansion for MCP. Both use the configured retrieval mode. |
 | `METADATA_CACHE_TTL_SECONDS` | `300` | In-memory TTL cache for preloaded `rag.documents` metadata |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse-proxy subnet in production |

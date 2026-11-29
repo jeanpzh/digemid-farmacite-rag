@@ -18,6 +18,7 @@ ReasoningFormat = Literal["hidden", "parsed", "raw"]
 ChatProvider = Literal["bedrock", "groq", "ollama"]
 EmbeddingProvider = Literal["bedrock", "ollama"]
 RetrievalMode = Literal["vector", "hybrid", "hybrid_rerank"]
+McpQueryRouting = Literal["direct", "routed"]
 PdfParserMode = Literal["pypdf", "layout"]
 Environment = Literal["development", "production"]
 
@@ -70,6 +71,7 @@ class Settings(BaseSettings):
     retrieval_max_results: int = Field(default=12, ge=1)
     retrieval_expansion_max_queries: int = Field(default=3, ge=1)
     retrieval_mode: RetrievalMode = "hybrid"
+    mcp_query_routing: McpQueryRouting = "direct"
     hybrid_rrf_k: int = Field(default=60, ge=1)
     hybrid_candidate_limit: int = Field(default=20, ge=1)
     reranker_model: str = DEFAULT_RERANKER_MODEL
