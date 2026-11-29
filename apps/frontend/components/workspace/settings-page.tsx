@@ -22,6 +22,7 @@ const modelLabels = {
   embeddings: "Modelo de embeddings",
   judge: "Juez RAGAS",
   reranker: "Reranker",
+  parser: "Parser PDF",
 } as const;
 
 const retrievalModeLabels: Record<string, string> = {
