@@ -373,6 +373,16 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
               Comparación verificada
             </span>
           ) : null}
+          {metrics.language === "quz" ? (
+            <span className="rounded-md border border-violet-500/35 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+              Quechua Sureño
+            </span>
+          ) : null}
+          {metrics.reading_level === "plain" ? (
+            <span className="rounded-md border border-teal-500/35 bg-teal-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+              Lenguaje sencillo
+            </span>
+          ) : null}
           {cacheLabel ? (
             <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
               {cacheLabel}
@@ -431,6 +441,12 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
                 </div>
               ) : null}
             </dl>
+            {metrics.rewritten_query ? (
+              <div className="mt-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                <span className="font-semibold text-foreground">Consulta ES usada:</span>{" "}
+                {metrics.rewritten_query}
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">

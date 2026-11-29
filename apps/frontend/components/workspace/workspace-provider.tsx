@@ -23,6 +23,9 @@ export type ChatMetadata = { status?: string };
 
 export type ChatMessage = UIMessage<ChatMetadata, RagDataParts>;
 
+export type ResponseLanguage = "es" | "quz";
+export type ReadingLevel = "standard" | "plain";
+
 type WorkspaceContextValue = {
   conversationId: string;
   messages: ChatMessage[];
@@ -33,6 +36,10 @@ type WorkspaceContextValue = {
   isLoading: boolean;
   ragasEnabled: boolean;
   setRagasEnabled: (enabled: boolean) => void;
+  language: ResponseLanguage;
+  setLanguage: (language: ResponseLanguage) => void;
+  readingLevel: ReadingLevel;
+  setReadingLevel: (level: ReadingLevel) => void;
   input: string;
   setInput: (value: string) => void;
   submitQuestion: (question: string) => void;
@@ -68,6 +75,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     crypto.randomUUID(),
   );
   const [input, setInput] = useState("");
+  const [language, setLanguage] = useState<ResponseLanguage>("es");
+  const [readingLevel, setReadingLevel] = useState<ReadingLevel>("standard");
   const ragasDefault = useRagasDefault();
   const [ragasOverride, setRagasOverride] = useState<boolean | null>(null);
   const ragasEnabled = ragasOverride ?? ragasDefault;
@@ -111,7 +120,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setRetrievalStatus(null);
     sendMessage(
       { text: trimmedQuestion },
-      { body: { requestId: crypto.randomUUID() } },
+      { body: { requestId: crypto.randomUUID(), language, readingLevel } },
     );
     setInput("");
   }
@@ -144,6 +153,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         isLoading,
         ragasEnabled,
         setRagasEnabled: setRagasOverride,
+        language,
+        setLanguage,
+        readingLevel,
+        setReadingLevel,
         input,
         setInput,
         submitQuestion,

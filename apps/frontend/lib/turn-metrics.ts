@@ -1,6 +1,7 @@
 import type { TurnMetrics } from "@/lib/validation/rag-stream";
 
 const STAGE_ORDER = [
+  "language_rewrite",
   "safety_triage",
   "medicine_card",
   "comparison",
@@ -17,6 +18,7 @@ const STAGE_ORDER = [
 ] as const;
 
 const STAGE_LABELS: Record<string, string> = {
+  language_rewrite: "Reescritura Quechua → ES",
   safety_triage: "Triaje de seguridad",
   medicine_card: "Ficha estructurada",
   comparison: "Comparación verificada",
