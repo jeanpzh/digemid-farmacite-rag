@@ -107,8 +107,8 @@ async def test_pipeline(request: Request, trial: PipelineTrial):
                     raise ValueError("The golden dataset is empty")
 
                 yield _trial_event("progress", completed=0, total=len(cases))
-                baseline = state.test_chat_factory()
-                candidate = state.test_chat_factory(**trial.model_dump())
+                baseline = state.test_chat_factory(use_cache=False)
+                candidate = state.test_chat_factory(use_cache=False, **trial.model_dump())
                 evaluator = state.ragas_evaluator
                 baseline_results = []
                 candidate_results = []

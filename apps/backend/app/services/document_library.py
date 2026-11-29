@@ -12,6 +12,7 @@ from app.models.document import Document
 from app.services.document_files import _default_storage_client
 from app.services.ingestion import staged_collection
 from app.services.langchain_indexer import embedding_table
+from app.services.semantic_cache import invalidate_collection_cache
 from app.settings import settings
 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
@@ -140,6 +141,7 @@ def publish_document(
         if document is None or document.status != "indexed" or document.publication != "review":
             raise LibraryConflict("El documento ya no está listo para publicación.")
 
+        replaced_doc_hash: str | None = None
         if replaces_id is not None:
             current = session.scalar(
                 select(Document)
@@ -153,6 +155,7 @@ def publish_document(
             )
             if current is None:
                 raise LibraryConflict("La versión actual ya no está disponible.")
+            replaced_doc_hash = current.doc_hash
             session.execute(
                 update(embedding_table)
                 .where(
@@ -182,3 +185,10 @@ def publish_document(
         document.effective_on = effective_on
         document.published_at = now
         document.updated_at = now
+
+        # Atomically bump collection revision and evict stale cache entries in the same tx.
+        invalidate_collection_cache(
+            session,
+            collection=collection,
+            replaced_doc_hash=replaced_doc_hash,
+        )

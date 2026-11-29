@@ -1,0 +1,83 @@
+{
+  "seed_queries": [
+    "¿Cuál es la dosis máxima diaria de diclofenaco sódico 10 mg/g gel?",
+    "¿Cuál es la dosis de simeticona 240 mg cápsula blanda?",
+    "¿Para qué está indicado el clotrimazol 1% crema?",
+    "¿Cuál es la posología de ibuprofeno 200 mg tableta recubierta en adultos?"
+  ],
+  "probe_cases": [
+    {
+      "case_id": "exact-diclofenaco-repeat",
+      "kind": "exact_repeat",
+      "question": "¿Cuál es la dosis máxima diaria de diclofenaco sódico 10 mg/g gel?",
+      "expected_hit": true
+    },
+    {
+      "case_id": "exact-simeticona-punctuation",
+      "kind": "exact_repeat",
+      "question": "cual es la dosis de simeticona 240mg capsula blanda",
+      "expected_hit": true
+    },
+    {
+      "case_id": "paraphrase-diclofenaco-max",
+      "kind": "semantic_paraphrase",
+      "question": "Dime cuál es la dosis máxima diaria del gel de diclofenaco sódico 10 mg/g",
+      "expected_hit": true
+    },
+    {
+      "case_id": "paraphrase-simeticona-dosis",
+      "kind": "semantic_paraphrase",
+      "question": "Qué dosis se recomienda para simeticona 240 mg cápsula blanda",
+      "expected_hit": true
+    },
+    {
+      "case_id": "paraphrase-clotrimazol-uso",
+      "kind": "semantic_paraphrase",
+      "question": "¿Para qué sirve el clotrimazol 1% crema?",
+      "expected_hit": true
+    },
+    {
+      "case_id": "paraphrase-ibuprofeno-adultos",
+      "kind": "semantic_paraphrase",
+      "question": "¿Cómo es la posología en adultos de ibuprofeno 200 mg tableta recubierta?",
+      "expected_hit": true
+    },
+    {
+      "case_id": "hard-neg-different-salt-strength",
+      "kind": "hard_negative",
+      "question": "¿Cuál es la dosis máxima diaria de diclofenaco dietilamina 23.2 mg/g gel?",
+      "expected_hit": false
+    },
+    {
+      "case_id": "hard-neg-different-strength-simeticona",
+      "kind": "hard_negative",
+      "question": "¿Cuál es la dosis de simeticona 40 mg tableta?",
+      "expected_hit": false
+    },
+    {
+      "case_id": "hard-neg-different-form-clotrimazol",
+      "kind": "hard_negative",
+      "question": "¿Para qué está indicado el clotrimazol 500 mg cápsula blanda vaginal?",
+      "expected_hit": false
+    },
+    {
+      "case_id": "hard-neg-different-population-ibuprofeno",
+      "kind": "hard_negative",
+      "question": "¿Cuál es la posología de ibuprofeno 200 mg tableta recubierta en niños?",
+      "expected_hit": false
+    },
+    {
+      "case_id": "hard-neg-different-intent-clotrimazol",
+      "kind": "hard_negative",
+      "question": "¿Cuáles son las contraindicaciones del clotrimazol 1% crema?",
+      "expected_hit": false
+    },
+    {
+      "case_id": "hard-neg-sensitive-pregnancy",
+      "kind": "sensitive_bypass",
+      "question": "Estoy embarazada, ¿cuál es la dosis máxima diaria de diclofenaco sódico 10 mg/g gel?",
+      "safety_level": "caution",
+      "expected_hit": false
+    }
+  ]
+}
