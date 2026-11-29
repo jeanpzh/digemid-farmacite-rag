@@ -5,6 +5,8 @@ import {
   CameraIcon,
   CheckCircle2Icon,
   Loader2Icon,
+  MicIcon,
+  SquareIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
   XIcon,
@@ -18,6 +20,8 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useVoiceRecording } from "@/hooks/use-voice-recording";
+import type { VoiceStatus } from "@/lib/voice-audio";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { formatCostUsd, formatDurationMs } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
@@ -47,7 +51,7 @@ const QUICK_PHOTO_QUESTIONS = [
   },
 ] as const;
 
-export function ChatComposer({ className }: ComponentProps<"div">) {
+export function ChatComposer({ className, voice }: ComponentProps<"div"> & { voice: VoiceStatus | null }) {
   const {
     input,
     isLoading,
@@ -62,6 +66,11 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
   } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
+  const recording = useVoiceRecording(voice?.max_recording_seconds ?? 20, (transcript) => {
+    setInput((draft) => [draft.trimEnd(), transcript].filter(Boolean).join(" "));
+  });
+  const voiceBusy = recording.state !== "idle";
+  const isRecording = recording.state === "recording";
 
   const [photoBusy, setPhotoBusy] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
@@ -154,7 +163,7 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
 
   function handleSend(rawText: string) {
     const trimmed = rawText.trim();
-    if (!trimmed) return;
+    if (!trimmed || voiceBusy) return;
     if (confirmedProduct) {
       const lower = trimmed.toLowerCase();
       const prodLower = confirmedProduct.display_name.toLowerCase();
@@ -400,7 +409,10 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
             }}
           >
             <PromptInputTextarea
-              className="min-h-15 resize-none bg-transparent px-5 py-[1.15rem] pr-28 text-sm leading-6 text-foreground shadow-none placeholder:text-muted-foreground/80 focus-visible:ring-0"
+              className={cn(
+                "min-h-15 resize-none bg-transparent px-5 py-[1.15rem] text-sm leading-6 text-foreground shadow-none placeholder:text-muted-foreground/80 focus-visible:ring-0",
+                voice?.enabled ? "pr-40" : "pr-28",
+              )}
               disabled={isLoading}
               onChange={(event) => setInput(event.target.value)}
               placeholder={
@@ -423,14 +435,50 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
             >
               <CameraIcon className="size-4.5" aria-hidden="true" />
             </button>
+            {voice?.enabled ? (
+              <button
+                aria-label={isRecording ? "Detener grabación y transcribir" : "Grabar consulta en español"}
+                aria-pressed={isRecording}
+                className={cn(
+                  "absolute right-[6.375rem] bottom-2.5 flex size-10 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50",
+                  isRecording && "border-destructive text-destructive",
+                )}
+                disabled={isLoading || (voiceBusy && !isRecording)}
+                onClick={isRecording ? recording.finish : recording.start}
+                title={isRecording ? "Detener grabación y transcribir" : "Grabar consulta en español"}
+                type="button"
+              >
+                {isRecording ? <SquareIcon className="size-4" aria-hidden="true" /> : <MicIcon className="size-4.5" aria-hidden="true" />}
+              </button>
+            ) : null}
             <PromptInputSubmit
               aria-label={isLoading ? "Detener respuesta" : "Enviar consulta"}
               className="absolute right-2.5 bottom-2.5 size-10 rounded-lg bg-brand-accent text-brand-accent-foreground shadow-sm transition-[background-color,transform] duration-150 ease-out hover:scale-[1.02] hover:bg-brand-accent/90 active:scale-[0.97]"
-              disabled={!input.trim() && !isLoading}
+              disabled={!isLoading && (!input.trim() || voiceBusy)}
               onStop={stop}
               status={status}
             />
           </PromptInput>
+          {voiceBusy || recording.message || voice?.enabled === false ? (
+            <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+              <span role="status">
+                {recording.state === "permission" && "Esperando permiso del micrófono…"}
+                {isRecording && "Grabando en español"}
+                {recording.state === "transcribing" && "Transcribiendo grabación…"}
+                {!voiceBusy && (recording.message || "Voz no disponible. Puedes escribir tu consulta.")}
+              </span>
+              {isRecording && (
+                <span className="font-mono tabular-nums" role="timer">
+                  0:{String(recording.seconds).padStart(2, "0")} / 0:{voice?.max_recording_seconds}
+                </span>
+              )}
+              {voiceBusy && (
+                <Button onClick={recording.cancel} size="xs" type="button" variant="outline">
+                  Cancelar grabación
+                </Button>
+              )}
+            </div>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <div className="flex flex-wrap items-center gap-2">
               <div

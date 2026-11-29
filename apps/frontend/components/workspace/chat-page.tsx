@@ -22,6 +22,7 @@ import {
   type TurnEvalState,
 } from "@/lib/validation/ragas";
 import { cn } from "@/lib/utils";
+import type { VoiceStatus } from "@/lib/voice-audio";
 import { getConsultationTitle } from "@/lib/workspace-view-model";
 
 export function ChatPage() {
@@ -45,6 +46,20 @@ function ConversationPage() {
     citationId: string;
     messageId: string;
   } | null>(null);
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/v1/voice/status", { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted) setVoice(data ?? { enabled: false, max_recording_seconds: 20 });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setVoice({ enabled: false, max_recording_seconds: 20 });
+      });
+    return () => controller.abort();
+  }, []);
+
   const [panelCitations, setPanelCitations] = useState<Citation[]>([]);
   const [turnEvaluations, setTurnEvaluations] = useState<
     Record<string, TurnEvalState>
@@ -293,11 +308,13 @@ function ConversationPage() {
                 activeMessageId={selectedCitation?.messageId ?? null}
                 citationVerifications={citationVerifications}
                 error={error ? "No pudimos completar la consulta. Inténtelo nuevamente." : undefined}
+                isLoading={isLoading}
                 messages={messages}
                 onCitationClick={selectCitation}
                 onRetry={lastUserQuestion ? () => submitQuestion(lastUserQuestion) : undefined}
                 retrievalStatus={retrievalStatus}
                 turnEvaluations={turnEvaluations}
+                voiceEnabled={voice?.enabled ?? false}
               />
             )}
             {isLoading ? (
@@ -309,7 +326,7 @@ function ConversationPage() {
               </div>
             ) : null}
           </div>
-          <ChatComposer />
+          <ChatComposer voice={voice} />
         </section>
         <SourcesPanel
           activeCitation={activeCitation}

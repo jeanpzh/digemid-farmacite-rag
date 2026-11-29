@@ -8,7 +8,9 @@ import {
   useContext,
   useEffect,
   useState,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 
 import { useRagasDefault } from "@/hooks/use-ragas-default";
@@ -41,7 +43,7 @@ type WorkspaceContextValue = {
   readingLevel: ReadingLevel;
   setReadingLevel: (level: ReadingLevel) => void;
   input: string;
-  setInput: (value: string) => void;
+  setInput: Dispatch<SetStateAction<string>>;
   submitQuestion: (question: string) => void;
   startNewConversation: () => void;
   stop: () => void;

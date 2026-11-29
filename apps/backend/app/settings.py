@@ -1,9 +1,8 @@
-from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 from pydantic import model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.configs.voice import VoiceSettings
 
 VECTOR_SCHEMA = "rag"
 VECTOR_TABLE = "langchain_embeddings"
@@ -13,7 +12,6 @@ DEFAULT_EVAL_JUDGE_MODEL = "us.amazon.nova-2-lite-v1:0"
 DEFAULT_RERANKER_MODEL = "amazon.rerank-v1:0"
 DEFAULT_RERANKER_REGION = "us-west-2"
 EMBEDDING_DIMENSION = 1024
-ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 ReasoningFormat = Literal["hidden", "parsed", "raw"]
 ChatProvider = Literal["bedrock", "groq", "ollama"]
 EmbeddingProvider = Literal["bedrock", "ollama"]
@@ -22,14 +20,7 @@ McpQueryRouting = Literal["direct", "routed"]
 PdfParserMode = Literal["pypdf", "layout"]
 Environment = Literal["development", "production"]
 
-class Settings(BaseSettings):
-
-    model_config = SettingsConfigDict(
-        env_file=ROOT_ENV_FILE,
-        env_file_encoding="utf-8",
-        frozen=True,
-        extra="ignore",
-    )
+class Settings(VoiceSettings):
     model_name : str = "qwen/qwen3.6-27b"
     router_provider: ChatProvider | None = None
     router_model_name: str = DEFAULT_ROUTER_MODEL
@@ -45,7 +36,6 @@ class Settings(BaseSettings):
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     embedding_dimension: int = EMBEDDING_DIMENSION
     aws_region: str = "us-east-2"
-    aws_profile: str | None = None
     chat_provider: ChatProvider = "groq"
     environment: Environment = "development"
     groq_api_key: str | None = None

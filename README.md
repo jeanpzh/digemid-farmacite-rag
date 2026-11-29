@@ -36,6 +36,8 @@ flowchart TD
 
 ---
 
+Spanish voice dictation and playback can be enabled in the [backend voice settings](apps/backend/README.md#spanish-voice).
+
 ## Measured Benchmarks (Live Supabase + AWS Bedrock)
 
 ### 1. Retrieval Ablation (`uv run benchmark-retrieval`, `n=18`, 47 published DIGEMID PDFs)
@@ -147,4 +149,5 @@ uv run benchmark-comparison
 uv run benchmark-photo
 uv run benchmark-quechua
 uv run benchmark-mcp
+uv run benchmark-voice --vocabulary digemid-es-us
 ```
