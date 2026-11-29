@@ -1,6 +1,8 @@
+from app.infraestructure.llm import create_judge_model
 from app.services._multiquery_retriever import MultiqueryRetriever
 from app.services.chat import ChatService
 from app.services.context_builder import ContextBuilder
+from app.services.language_mode import LanguageModeService
 from app.services.lexical_retriever import LexicalRetriever
 from app.services.medicine_card_store import MedicineCardStore
 from app.services.medicine_comparison import MedicineComparisonService
@@ -116,6 +118,16 @@ def create_chat_service(
         else None
     )
 
+    quechua_model = model
+    quechua_streamer = None
+    if settings.chat_provider == "bedrock":
+        try:
+            quechua_model = create_judge_model()
+            quechua_streamer = ResponseGenerator(model=quechua_model)
+        except Exception:
+            quechua_model = model
+            quechua_streamer = None
+
     return ChatService(
         context_formatter=ContextBuilder(),
         document_retriever=retriever,
@@ -124,4 +136,6 @@ def create_chat_service(
         answer_cache=answer_cache,
         medicine_card_store=medicine_card_store,
         medicine_comparison=medicine_comparison,
+        language_mode=LanguageModeService(model=quechua_model),
+        quechua_answer_streamer=quechua_streamer,
     )

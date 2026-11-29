@@ -26,8 +26,17 @@ async def chat_with_rag_model(
     chat_request: ChatRequest,
     chat_service: ChatService = Depends(get_chat_service),
 ):
+    lc_messages = to_langchain_messages(chat_request.messages)
+    if chat_request.language == "es" and chat_request.reading_level == "standard":
+        event_stream = chat_service.stream(lc_messages)
+    else:
+        event_stream = chat_service.stream(
+            lc_messages,
+            language=chat_request.language,
+            reading_level=chat_request.reading_level,
+        )
     return StreamingResponse(
-        _stream_events(chat_service.stream(to_langchain_messages(chat_request.messages))),
+        _stream_events(event_stream),
         media_type=STREAM_MEDIA_TYPE,
         headers=STREAM_HEADERS,
     )

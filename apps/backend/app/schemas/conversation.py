@@ -34,6 +34,8 @@ class ChatRequest(BaseModel):
     conversation_id: UUID | None = Field(default=None, alias="conversationId")
     request_id: str = Field(alias="requestId", min_length=1, max_length=200)
     messages: list[ConversationMessageInput] = Field(min_length=1, max_length=7)
+    language: Literal["es", "quz"] = Field(default="es")
+    reading_level: Literal["standard", "plain"] = Field(default="standard", alias="readingLevel")
 
     model_config = ConfigDict(populate_by_name=True)
 

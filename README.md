@@ -28,7 +28,7 @@ flowchart TD
 
 | Route | Capabilities |
 | --- | --- |
-| `/chat` | Cited streaming Q&A, **medicine box photo identification** (EXIF-stripped Bedrock Nova Lite vision -> editable confirmation -> cited leaflet Q&A), inline PDF page preview, side-by-side cited medicine comparison tables (`data-comparison`), urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Ficha verificada` / `Comparación verificada` / `Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
+| `/chat` | Cited streaming Q&A, **Quechua Sureño (Cusco-Collao) & plain-language mode** (cross-lingual clinical Spanish rewrite + plain-Spanish toggle + verified Spanish clinical reference), **medicine box photo identification** (EXIF-stripped Bedrock Nova Lite vision -> editable confirmation -> cited leaflet Q&A), inline PDF page preview, side-by-side cited medicine comparison tables (`data-comparison`), urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Ficha verificada` / `Comparación verificada` / `Quechua Sureño` / `Lenguaje sencillo` / `Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
 | `/medicines` | Structured per-medicine cards keyed by presentation (active ingredient, formulation, strength, population, units, clinical qualifiers, verbatim excerpt & exact PDF page) with 1-click Bedrock candidate extraction, human review/approval workflow, automatic stale invalidation on source replacement, and a side-by-side **Comparar lado a lado** picker. |
 | `/evals` | RAGAS run history & deltas (`Faithfulness`, `Context Precision`, `Context Recall`, `Response Relevancy`, `Refusal`, `p95` retrieval) plus the **Cola de feedback** reviewer tab (PII redaction, duplicate merging, 1-click live RAGAS replay, isolated `regression_feedback` JSON export). |
 | `/sources` | Published DIGEMID document library with layout-aware PDF table parsing (`pdfplumber`), upload, staging, version replacement, and transactional cache invalidation on publish. |
@@ -66,6 +66,7 @@ flowchart TD
 | **Structured Per-Medicine Cards** | `uv run benchmark-cards` (`8` reviewed presentations, `11` held-out cases) | Exact-fact accuracy **`87.5% -> 100.0%`**, unsupported facts **`12.5 -> 0.0 / 100`**, `p50` latency **`2,688 ms -> 389 ms` (-85.5%)**, total cost **`$0.0114 -> $0.00004` (-99.7%)**, **`2/2`** ambiguous presentations clarified, **`1/1`** pediatric missing-field fallback, **`0%`** stale exposure on replacement |
 | **Medicine Comparison Mode** | `uv run benchmark-comparison` (`n=8`: cards, card+retrieval, look-alikes, missing product, positional follow-up) | Entity evidence coverage **`25.0% -> 100.0%`**, source attribution accuracy **`12.5% -> 100.0%`**, **`0`** cross-product misattributions (`90/90` cited cells), missing-product abstention **`0% -> 100%`**, `p50` first row **`3,569 ms -> 1,571 ms`** (`631 ms` warm card pairs), **`-85.2%`** cost |
 | **Ask With a Medicine Box Photo** | `uv run benchmark-photo` (`8` boxes: clean, glare, partial label, near-identical strength, out-of-corpus) | **`100.0%`** field exact match, **`100.0%`** top-1 product match, **`100.0%`** partial-label confirmation, **`0.0%`** out-of-corpus false acceptance, **`100.0%`** end-to-end cited PDF page (`p50 = 1,200 ms` identify / `384 ms` confirm->answer, **`$0.000186`/photo**, EXIF stripped & zero retention) |
+| **Quechua Sureño & Plain-Language Mode** | `uv run benchmark-quechua` (`8` paired Spanish ↔ Quechua Cusco-Collao cases) | Cross-lingual `PageR@5` **`75.0% -> 87.5%` (+12.5 pp, parity with Spanish baseline `87.5%`)**, rewrite `p95 = 937 ms`; **Plain Spanish**: `100%` numeric & qualifier preservation (`87.5%` cited page); **Quechua Sureño**: `87.5%` numeric, `100%` qualifier, `87.5%` cited page, `100%` Spanish DIGEMID reference |
 | **Feedback-to-Golden Replay** | `uv run eval-rag --feedback-only` | Auto-PII redaction (DNI, phone, email, name), idempotent/deduped intake, isolated `regression_feedback` split |
 
 ---
@@ -122,7 +123,7 @@ flowchart TD
 ## Verify & Benchmark
 
 ```bash
-# Unit tests (124 passing) + frontend checks
+# Unit tests (128 passing) + frontend checks
 cd apps/backend && uv run pytest -q
 cd ../frontend && pnpm lint && pnpm build
 
@@ -136,4 +137,5 @@ uv run benchmark-tables
 uv run benchmark-cards
 uv run benchmark-comparison
 uv run benchmark-photo
+uv run benchmark-quechua
 ```

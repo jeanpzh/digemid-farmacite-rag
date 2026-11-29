@@ -47,8 +47,18 @@ const QUICK_PHOTO_QUESTIONS = [
 ] as const;
 
 export function ChatComposer({ className }: ComponentProps<"div">) {
-  const { input, isLoading, setInput, status, submitQuestion, stop } =
-    useWorkspace();
+  const {
+    input,
+    isLoading,
+    language,
+    readingLevel,
+    setInput,
+    setLanguage,
+    setReadingLevel,
+    status,
+    submitQuestion,
+    stop,
+  } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -409,9 +419,69 @@ export function ChatComposer({ className }: ComponentProps<"div">) {
               status={status}
             />
           </PromptInput>
-          <p className="mt-2 text-center text-[11px] text-muted-foreground">
-            Enter para enviar · Shift + Enter para una nueva línea · Usa la cámara para consultar con la foto de una caja
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                aria-label="Idioma de respuesta"
+                className="inline-flex rounded-lg border border-border bg-card p-0.5"
+                role="group"
+              >
+                <button
+                  className={cn(
+                    "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    language === "es"
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  disabled={isLoading}
+                  onClick={() => setLanguage("es")}
+                  type="button"
+                >
+                  Español
+                </button>
+                <button
+                  className={cn(
+                    "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    language === "quz"
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  disabled={isLoading}
+                  onClick={() => setLanguage("quz")}
+                  title="Quechua Sureño (Cusco-Collao) con referencia clínica en español"
+                  type="button"
+                >
+                  Quechua Sureño
+                </button>
+              </div>
+              {language === "es" ? (
+                <button
+                  aria-pressed={readingLevel === "plain"}
+                  className={cn(
+                    "rounded-lg border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    readingLevel === "plain"
+                      ? "border-teal-500/40 bg-teal-500/15 text-teal-800 dark:text-teal-200"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                  disabled={isLoading}
+                  onClick={() =>
+                    setReadingLevel(readingLevel === "plain" ? "standard" : "plain")
+                  }
+                  title="Explicar en lenguaje sencillo conservando dosis exactas y advertencias"
+                  type="button"
+                >
+                  {readingLevel === "plain" ? "✓ Lenguaje sencillo" : "Lenguaje sencillo"}
+                </button>
+              ) : (
+                <span className="text-[10.5px] text-muted-foreground">
+                  Cusco-Collao · incluye referencia DIGEMID en español
+                </span>
+              )}
+            </div>
+            <span className="hidden sm:inline">
+              Enter para enviar · Cámara para consultar con foto de la caja
+            </span>
+          </div>
         </div>
       </div>
     </div>
