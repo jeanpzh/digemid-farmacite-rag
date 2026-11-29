@@ -17,6 +17,7 @@ export const pipelineSchema = z.object({
   embeddings: pipelineModelSchema,
   judge: pipelineModelSchema,
   reranker: pipelineModelSchema.optional(),
+  parser: pipelineModelSchema.optional(),
   retrieval: retrievalSchema,
   trial_limits: retrievalSchema,
 });

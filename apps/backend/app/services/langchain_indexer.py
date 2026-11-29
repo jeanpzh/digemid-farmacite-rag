@@ -14,7 +14,13 @@ from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import Column, Engine, Integer, MetaData, Table, Text, create_engine, delete
 from sqlalchemy.dialects.postgresql import JSONB, insert
 
-from app.settings import settings
+from app.services.layout_parser import (
+    LAYOUT_PARSER_VERSION,
+    PYPDF_PARSER_VERSION,
+    LayoutParseResult,
+    parse_pdf_with_layout,
+)
+from app.settings import PdfParserMode, settings
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +32,11 @@ async def close_pg_engine(engine: PGEngine) -> None:
 VECTOR_SCHEMA = "rag"
 VECTOR_TABLE = "langchain_embeddings"
 EMBEDDING_DIMENSION = 1024
-PARSER_VERSION = "langchain-pypdf-recursive-1000-150"
+PARSER_VERSION = (
+    LAYOUT_PARSER_VERSION
+    if settings.pdf_parser_mode == "layout"
+    else PYPDF_PARSER_VERSION
+)
 METADATA_COLUMNS = ["collection", "doc_hash", "page", "start_index"]
 CHUNK_SIZE = 1_000
 CHUNK_OVERLAP = 150
@@ -100,6 +110,49 @@ def make_chunk_documents(
     return result
 
 
+def make_layout_chunk_documents(
+    parsed: LayoutParseResult,
+    *,
+    collection: str,
+    doc_hash: str,
+    filename: str | None = None,
+    source_url: str | None = None,
+) -> list[Document]:
+    """Build LangChain Documents from layout-parsed prose and atomic/row-grouped table chunks."""
+    result: list[Document] = []
+    for item in parsed.chunks:
+        metadata: dict[str, object] = {
+            "collection": collection,
+            "doc_hash": doc_hash,
+            "page": int(item.page),
+            "start_index": int(item.start_index),
+            "end_index": int(item.start_index) + len(item.text),
+            "page_label": str(int(item.page) + 1),
+            "total_pages": parsed.total_pages,
+            "chunk_type": item.kind,
+            "parser_version": parsed.parser_version,
+        }
+        if item.kind == "table":
+            metadata["table_index"] = item.table_index
+            metadata["table_headers"] = list(item.headers)
+            metadata["row_start"] = item.row_start
+            metadata["row_end"] = item.row_end
+            metadata["has_footnote"] = bool(item.footnotes)
+            if item.continued_from_page is not None:
+                metadata["continued_from_page"] = item.continued_from_page + 1
+            if item.uncertain_extraction:
+                metadata["uncertain_extraction"] = True
+        if filename is not None:
+            metadata["filename"] = filename
+        if source_url is not None:
+            metadata["source_url"] = source_url
+        normalized = Document(page_content=item.text, metadata=metadata)
+        normalized.id = chunk_id(collection, doc_hash, normalized)
+        normalized.metadata["chunk_id"] = normalized.id
+        result.append(normalized)
+    return result
+
+
 def batch_items(items: list[T], size: int) -> Iterator[list[T]]:
     if size < 1:
         raise ValueError("batch size must be positive")
@@ -146,6 +199,7 @@ class LangChainIndexer:
         database_url: str,
         embedding_service: Embeddings,
         db_engine: Engine | None = None,
+        parser_mode: PdfParserMode = settings.pdf_parser_mode,
     ):
         self.db_engine = db_engine or create_engine(
             database_url,
@@ -155,6 +209,7 @@ class LangChainIndexer:
         )
         self.owns_db_engine = db_engine is None
         self.embedding_service = embedding_service
+        self.parser_mode: PdfParserMode = parser_mode
 
     def index_pdf(
         self,
@@ -166,25 +221,54 @@ class LangChainIndexer:
         *,
         report_progress: Callable[[str, int, int], None] | None = None,
     ) -> str:
-        suffix = Path(filename).suffix or ".pdf"
-        with tempfile.NamedTemporaryFile(suffix=suffix) as temporary_file:
-            temporary_file.write(contents)
-            temporary_file.flush()
-            pages = PyPDFLoader(temporary_file.name).load()
+        chunks: list[Document] = []
+        raw_text = ""
+        page_count = 0
 
-        chunks = make_chunk_documents(
-            pages,
-            collection=collection,
-            doc_hash=doc_hash,
-            filename=filename,
-            source_url=source_url,
-        )
+        parser_mode = getattr(self, "parser_mode", settings.pdf_parser_mode)
+        if parser_mode == "layout":
+            try:
+                parsed = parse_pdf_with_layout(contents)
+                chunks = make_layout_chunk_documents(
+                    parsed,
+                    collection=collection,
+                    doc_hash=doc_hash,
+                    filename=filename,
+                    source_url=source_url,
+                )
+                raw_text = parsed.raw_text
+                page_count = parsed.total_pages
+            except Exception as exc:
+                logger.warning(
+                    "Layout parser failed on filename=%s (%s); falling back to PyPDFLoader",
+                    filename,
+                    exc,
+                )
+
+        if not chunks:
+            suffix = Path(filename).suffix or ".pdf"
+            with tempfile.NamedTemporaryFile(suffix=suffix) as temporary_file:
+                temporary_file.write(contents)
+                temporary_file.flush()
+                pages = PyPDFLoader(temporary_file.name).load()
+
+            chunks = make_chunk_documents(
+                pages,
+                collection=collection,
+                doc_hash=doc_hash,
+                filename=filename,
+                source_url=source_url,
+            )
+            raw_text = "\n\n".join(page.page_content for page in pages)
+            page_count = len(pages)
+
         if not chunks:
             raise ValueError("the document did not yield any indexable text")
         logger.info(
-            "Loaded PDF filename=%s pages=%d chunks=%d",
+            "Loaded PDF filename=%s parser=%s pages=%d chunks=%d",
             filename,
-            len(pages),
+            parser_mode,
+            page_count,
             len(chunks),
         )
 
@@ -241,7 +325,7 @@ class LangChainIndexer:
                 )
             )
         logger.info("Indexed PDF filename=%s chunks=%d", filename, len(chunks))
-        return "\n\n".join(page.page_content for page in pages)
+        return raw_text
 
     def close(self) -> None:
         if self.owns_db_engine:

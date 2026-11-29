@@ -13,6 +13,7 @@ from app.services.golden_evaluation import (
     load_cases,
     summarize_evaluation,
 )
+from app.services.langchain_indexer import PARSER_VERSION
 from app.settings import RetrievalMode, settings
 
 router = APIRouter(prefix="/configuration", tags=["configuration"])
@@ -37,6 +38,7 @@ class PipelineConfiguration(BaseModel):
     embeddings: PipelineModel
     judge: PipelineModel
     reranker: PipelineModel
+    parser: PipelineModel
     retrieval: PipelineRetrieval
     trial_limits: PipelineRetrieval
 
@@ -75,6 +77,10 @@ def get_pipeline_configuration(response: Response) -> PipelineConfiguration:
         reranker=PipelineModel(
             provider=f"bedrock ({settings.reranker_region})",
             model=settings.reranker_model,
+        ),
+        parser=PipelineModel(
+            provider=settings.pdf_parser_mode,
+            model=PARSER_VERSION,
         ),
         retrieval=PipelineRetrieval(
             max_distance=settings.retrieval_max_distance,
