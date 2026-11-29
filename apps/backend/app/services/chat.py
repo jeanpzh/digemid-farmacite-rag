@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator, Sequence
 import re
-from typing import Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from langchain_core.documents import Document
 from langchain_core.messages import BaseMessage
@@ -72,17 +72,23 @@ class ChatService:
         context_formatter: ContextFormatter,
         answer_streamer: AnswerStreamer,
         safety_triage: SafetyTriageService | None = None,
+        answer_cache: Any | None = None,
     ):
         self._document_retriever = document_retriever
         self._context_formatter = context_formatter
         self._answer_streamer = answer_streamer
         self._safety_triage = safety_triage
+        self._answer_cache = answer_cache
 
     async def stream(self, messages: Sequence[BaseMessage]) -> AsyncIterator[ChatEvent]:
         question = str(messages[-1].content) if messages else ""
         history = format_history(messages[:-1])
         clock = StageClock()
         clock_token = current_clock.set(clock)
+        safety_level = "normal"
+        cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None
+        cache_revision: int | None = None
+        cache_embedding: list[float] | None = None
 
         try:
             if self._safety_triage is not None:
@@ -90,6 +96,7 @@ class ChatService:
                     question,
                     history=history,
                 )
+                safety_level = decision.level
                 if decision.level in ("urgent", "caution"):
                     yield SafetyTriageApplied(
                         level=decision.level,
@@ -103,7 +110,31 @@ class ChatService:
                 if decision.level == "urgent" and decision.response_text:
                     clock.mark("first_token")
                     yield TextDelta(text=decision.response_text)
-                    yield _build_turn_metrics(clock)
+                    yield _build_turn_metrics(clock, cache_status="bypass" if self._answer_cache is not None else None)
+                    return
+
+            if self._answer_cache is not None:
+                lookup_result, cache_embedding = await self._answer_cache.lookup(
+                    question,
+                    history=history,
+                    safety_level=safety_level,
+                )
+                cache_status = lookup_result.status
+                cache_revision = lookup_result.collection_revision
+                if (
+                    lookup_result.status in ("exact_hit", "semantic_hit")
+                    and lookup_result.answer_text
+                    and lookup_result.citations is not None
+                ):
+                    yield RetrievalStatusChanged(
+                        phase="retrieval",
+                        state="complete",
+                        label="Respuesta recuperada desde caché verificada",
+                    )
+                    yield CitationsAvailable(citations=lookup_result.citations)
+                    clock.mark("first_token")
+                    yield TextDelta(text=lookup_result.answer_text)
+                    yield _build_turn_metrics(clock, cache_status=cache_status)
                     return
 
             yield RetrievalStatusChanged(
@@ -141,10 +172,11 @@ class ChatService:
                 yield TextDelta(
                     text="No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta."
                 )
-                yield _build_turn_metrics(clock)
+                yield _build_turn_metrics(clock, cache_status=cache_status)
                 return
 
-            yield CitationsAvailable(citations=build_citations(documents))
+            citations = build_citations(documents)
+            yield CitationsAvailable(citations=citations)
 
             context = self._context_formatter.build(documents)
             answer_stream = self._answer_streamer.stream(
@@ -152,18 +184,39 @@ class ChatService:
                 history=history,
                 sources=context,
             )
+            generated_parts: list[str] = []
             with clock.stage("generation"):
                 async for chunk in stream_with_ttft(answer_stream):
                     if chunk:
                         clock.mark("first_token")
-                        yield TextDelta(text=str(chunk))
+                        text_chunk = str(chunk)
+                        generated_parts.append(text_chunk)
+                        yield TextDelta(text=text_chunk)
 
-            yield _build_turn_metrics(clock)
+            if (
+                self._answer_cache is not None
+                and cache_status == "miss"
+                and cache_revision is not None
+                and generated_parts
+            ):
+                await self._answer_cache.store(
+                    question=question,
+                    answer_text="".join(generated_parts),
+                    citations=citations,
+                    expected_revision=cache_revision,
+                    query_embedding=cache_embedding,
+                )
+
+            yield _build_turn_metrics(clock, cache_status=cache_status)
         finally:
             current_clock.reset(clock_token)
 
 
-def _build_turn_metrics(clock: StageClock) -> TurnMetricsReported:
+def _build_turn_metrics(
+    clock: StageClock,
+    *,
+    cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None,
+) -> TurnMetricsReported:
     usages = clock.usages
     cost = estimate_cost_usd(usages)
     return TurnMetricsReported(
@@ -172,4 +225,5 @@ def _build_turn_metrics(clock: StageClock) -> TurnMetricsReported:
         usage=usages,
         estimated_cost_usd=cost,
         pricing_date=PRICING_DATE if cost is not None else None,
+        cache_status=cache_status,
     )
