@@ -74,6 +74,7 @@ class ChatService:
         safety_triage: SafetyTriageService | None = None,
         answer_cache: Any | None = None,
         medicine_card_store: Any | None = None,
+        medicine_comparison: Any | None = None,
     ):
         self._document_retriever = document_retriever
         self._context_formatter = context_formatter
@@ -81,6 +82,7 @@ class ChatService:
         self._safety_triage = safety_triage
         self._answer_cache = answer_cache
         self._medicine_card_store = medicine_card_store
+        self._medicine_comparison = medicine_comparison
 
     async def stream(self, messages: Sequence[BaseMessage]) -> AsyncIterator[ChatEvent]:
         question = str(messages[-1].content) if messages else ""
@@ -149,6 +151,32 @@ class ChatService:
                         clock,
                         cache_status="bypass" if self._answer_cache is not None else None,
                         answer_source="medicine_card",
+                    )
+                    return
+
+            if self._medicine_comparison is not None:
+                with clock.stage("comparison"):
+                    comparison_result = await self._medicine_comparison.compare_from_question(
+                        question,
+                        history=history,
+                        safety_level=safety_level,
+                    )
+                if comparison_result is not None:
+                    comp = comparison_result.comparison
+                    yield RetrievalStatusChanged(
+                        phase="retrieval",
+                        state="complete",
+                        label=f"Comparación verificada · {comp.left.display_name} vs {comp.right.display_name}",
+                    )
+                    if comparison_result.citations:
+                        yield CitationsAvailable(citations=comparison_result.citations)
+                    yield comp
+                    clock.mark("first_token")
+                    yield TextDelta(text=comparison_result.summary_markdown)
+                    yield _build_turn_metrics(
+                        clock,
+                        cache_status="bypass" if self._answer_cache is not None else None,
+                        answer_source="comparison",
                     )
                     return
 
@@ -255,7 +283,7 @@ def _build_turn_metrics(
     clock: StageClock,
     *,
     cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None,
-    answer_source: Literal["rag", "cache", "medicine_card", "safety_triage"] | None = None,
+    answer_source: Literal["rag", "cache", "medicine_card", "comparison", "safety_triage"] | None = None,
 ) -> TurnMetricsReported:
     usages = clock.usages
     cost = estimate_cost_usd(usages)
