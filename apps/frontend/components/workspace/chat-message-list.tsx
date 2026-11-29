@@ -12,6 +12,7 @@ import {
   ClockIcon,
   CoinsIcon,
   HelpCircleIcon,
+  PhoneIcon,
   ShieldCheckIcon,
   ThumbsDownIcon,
   XCircleIcon,
@@ -121,7 +122,8 @@ export function ChatMessageList({
             >
               {message.role === "assistant" &&
               messageIndex === messages.length - 1 &&
-              retrievalStatus ? (
+              retrievalStatus &&
+              getAssistantSafety(message.parts)?.level !== "urgent" ? (
                 <Reasoning
                   defaultOpen={retrievalStatus.state === "active"}
                   isStreaming={retrievalStatus.state === "active"}
@@ -274,6 +276,7 @@ function AssistantParts({
 
   return (
     <div className="space-y-5">
+      {isUrgent && safety ? <SafetyTriageBanner safety={safety} /> : null}
       <div className="space-y-2 border-b border-border pb-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="font-editorial text-[1.55rem] font-semibold tracking-[-0.025em] text-foreground">
@@ -289,7 +292,7 @@ function AssistantParts({
         </div>
         {!isPending && metrics ? <AnswerProvenance metrics={metrics} /> : null}
       </div>
-      {safety ? <SafetyTriageBanner safety={safety} /> : null}
+      {safety && !isUrgent ? <SafetyTriageBanner safety={safety} /> : null}
       <MarkdownCitationResponse
         activeCitationId={activeCitationId}
         active={active}
@@ -498,42 +501,54 @@ function SafetyTriageBanner({ safety }: { safety: SafetyTriage }) {
   return (
     <div
       className={cn(
-        "rounded-xl border p-4 text-sm",
+        "rounded-xl p-4 text-sm",
         isUrgent
-          ? "border-rose-500/45 bg-rose-500/10 text-foreground"
-          : "border-amber-500/40 bg-amber-500/10 text-foreground",
+          ? "border-2 border-rose-600/70 bg-rose-500/12 text-foreground dark:border-rose-400/70"
+          : "border border-amber-500/40 bg-amber-500/10 text-foreground",
       )}
       role={isUrgent ? "alert" : "status"}
     >
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-start gap-3">
         <AlertTriangleIcon
           className={cn(
-            "mt-0.5 size-4 shrink-0",
+            "mt-0.5 shrink-0",
             isUrgent
-              ? "text-rose-600 dark:text-rose-400"
-              : "text-amber-600 dark:text-amber-400",
+              ? "size-5 text-rose-700 dark:text-rose-300"
+              : "size-4 text-amber-700 dark:text-amber-300",
           )}
           aria-hidden="true"
         />
-        <div className="min-w-0 space-y-2">
-          <p className="font-semibold">{safety.title}</p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {safety.message}
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className={cn("font-semibold", isUrgent ? "text-base leading-snug" : "")}>
+            {safety.title}
           </p>
+          <p className="text-sm leading-relaxed text-foreground/85">{safety.message}</p>
           {safety.emergency_contacts.length > 0 ? (
-            <div className="flex flex-wrap gap-2 pt-1">
+            <ul
+              aria-label="Números de emergencia"
+              className="flex flex-wrap gap-2 pt-1"
+            >
               {safety.emergency_contacts.map((contact) => (
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-background/80 px-2.5 py-1 text-xs font-medium"
-                  key={contact.number}
-                >
-                  <span>{contact.label}:</span>
-                  <strong className="font-mono text-rose-700 dark:text-rose-300">
-                    {contact.number}
-                  </strong>
-                </span>
+                <li key={contact.number}>
+                  <a
+                    aria-label={`Llamar a ${contact.label}: ${contact.number}`}
+                    className={cn(
+                      "inline-flex min-h-11 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600",
+                      isUrgent
+                        ? "border-rose-700 bg-rose-700 text-white hover:bg-rose-800 dark:border-rose-300 dark:bg-rose-300 dark:text-rose-950 dark:hover:bg-rose-200"
+                        : "border-amber-600/50 bg-background text-foreground hover:bg-muted",
+                    )}
+                    href={`tel:${contact.number.replace(/\D/g, "")}`}
+                  >
+                    <PhoneIcon className="size-4" aria-hidden="true" />
+                    <span>{contact.label}</span>
+                    <strong className="font-mono text-base tabular-nums">
+                      {contact.number}
+                    </strong>
+                  </a>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : null}
         </div>
       </div>
