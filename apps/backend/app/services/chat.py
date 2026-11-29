@@ -73,12 +73,14 @@ class ChatService:
         answer_streamer: AnswerStreamer,
         safety_triage: SafetyTriageService | None = None,
         answer_cache: Any | None = None,
+        medicine_card_store: Any | None = None,
     ):
         self._document_retriever = document_retriever
         self._context_formatter = context_formatter
         self._answer_streamer = answer_streamer
         self._safety_triage = safety_triage
         self._answer_cache = answer_cache
+        self._medicine_card_store = medicine_card_store
 
     async def stream(self, messages: Sequence[BaseMessage]) -> AsyncIterator[ChatEvent]:
         question = str(messages[-1].content) if messages else ""
@@ -111,6 +113,43 @@ class ChatService:
                     clock.mark("first_token")
                     yield TextDelta(text=decision.response_text)
                     yield _build_turn_metrics(clock, cache_status="bypass" if self._answer_cache is not None else None)
+                    return
+
+            if self._medicine_card_store is not None:
+                with clock.stage("medicine_card"):
+                    card_result = self._medicine_card_store.lookup_for_chat(
+                        question,
+                        history=history,
+                        safety_level=safety_level,
+                    )
+                if card_result.status == "hit" and card_result.answer_text and card_result.citations:
+                    yield RetrievalStatusChanged(
+                        phase="retrieval",
+                        state="complete",
+                        label=f"Ficha estructurada verificada · {card_result.display_name}",
+                    )
+                    yield CitationsAvailable(citations=card_result.citations)
+                    clock.mark("first_token")
+                    yield TextDelta(text=card_result.answer_text)
+                    yield _build_turn_metrics(
+                        clock,
+                        cache_status="bypass" if self._answer_cache is not None else None,
+                        answer_source="medicine_card",
+                    )
+                    return
+                if card_result.status == "ambiguous" and card_result.answer_text:
+                    yield RetrievalStatusChanged(
+                        phase="retrieval",
+                        state="complete",
+                        label="Múltiples presentaciones encontradas",
+                    )
+                    clock.mark("first_token")
+                    yield TextDelta(text=card_result.answer_text)
+                    yield _build_turn_metrics(
+                        clock,
+                        cache_status="bypass" if self._answer_cache is not None else None,
+                        answer_source="medicine_card",
+                    )
                     return
 
             if self._answer_cache is not None:
@@ -216,6 +255,7 @@ def _build_turn_metrics(
     clock: StageClock,
     *,
     cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None,
+    answer_source: Literal["rag", "cache", "medicine_card", "safety_triage"] | None = None,
 ) -> TurnMetricsReported:
     usages = clock.usages
     cost = estimate_cost_usd(usages)
@@ -226,4 +266,5 @@ def _build_turn_metrics(
         estimated_cost_usd=cost,
         pricing_date=PRICING_DATE if cost is not None else None,
         cache_status=cache_status,
+        answer_source=answer_source,
     )

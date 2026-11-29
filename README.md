@@ -28,7 +28,8 @@ flowchart TD
 
 | Route | Capabilities |
 | --- | --- |
-| `/chat` | Cited streaming Q&A, inline PDF page preview, urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
+| `/chat` | Cited streaming Q&A, inline PDF page preview, urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Ficha verificada` / `Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
+| `/medicines` | Structured per-medicine cards keyed by presentation (active ingredient, formulation, strength, population, units, clinical qualifiers, verbatim excerpt & exact PDF page) with 1-click Bedrock candidate extraction, human review/approval workflow, and automatic stale invalidation on source replacement. |
 | `/evals` | RAGAS run history & deltas (`Faithfulness`, `Context Precision`, `Context Recall`, `Response Relevancy`, `Refusal`, `p95` retrieval) plus the **Cola de feedback** reviewer tab (PII redaction, duplicate merging, 1-click live RAGAS replay, isolated `regression_feedback` JSON export). |
 | `/sources` | Published DIGEMID document library with layout-aware PDF table parsing (`pdfplumber`), upload, staging, version replacement, and transactional cache invalidation on publish. |
 | `/settings` | Light/dark theme, active models, PDF parser (`pdfplumber-layout-tables-v1`), retrieval mode (`vector` / `hybrid` / `hybrid_rerank`), and an A/B **Modo de prueba** runner against the DIGEMID golden set. |
@@ -62,6 +63,7 @@ flowchart TD
 | **Clinical Safety Triage** | `uv run benchmark-safety` (`n=18` synthetic) | **18/18 (100%)** policy accuracy, **5/5 (100%)** urgent recall, **0/13 (0%)** false escalations, `p50 = 0.0 ms`, `p95 = 484 ms` |
 | **Provenance Semantic Cache** | `uv run benchmark-cache` | **2/2** exact & **4/4** paraphrase hits, **0/5 (0%)** unsafe false hits on clinical hard negatives, **100%** sensitive bypass, transactional invalidation verified (`4,204 ms` miss -> `495 ms` exact / `757 ms` semantic hit, `$0.00`) |
 | **Layout-Aware PDF Table Parsing** | `uv run benchmark-tables` (`4` PDFs, `58` pages, `13` tables, `10` table + `1` prose cases) | Header-to-cell accuracy **`60.0% -> 100.0%`**, structured-row preservation **`0.0% -> 100.0%`**, prose regression **`100.0%`**, `3.67 -> 3.72` chunks/page, `0` failures, **`$0.00`/page** (`p50 = 1,112 ms/PDF` ingest-only) |
+| **Structured Per-Medicine Cards** | `uv run benchmark-cards` (`8` reviewed presentations, `11` held-out cases) | Exact-fact accuracy **`87.5% -> 100.0%`**, unsupported facts **`12.5 -> 0.0 / 100`**, `p50` latency **`2,688 ms -> 389 ms` (-85.5%)**, total cost **`$0.0114 -> $0.00004` (-99.7%)**, **`2/2`** ambiguous presentations clarified, **`1/1`** pediatric missing-field fallback, **`0%`** stale exposure on replacement |
 | **Feedback-to-Golden Replay** | `uv run eval-rag --feedback-only` | Auto-PII redaction (DNI, phone, email, name), idempotent/deduped intake, isolated `regression_feedback` split |
 
 ---
@@ -72,8 +74,8 @@ flowchart TD
 | --- | --- |
 | [apps/frontend](apps/frontend/README.md) | Next.js 16 workspace, citation PDF viewer, `/evals`, `/sources`, `/settings` |
 | [apps/backend](apps/backend/README.md) | FastAPI API, retrieval/safety/cache/verification services & ingestion scripts |
-| [apps/backend/migrations](apps/backend/migrations) | Additive SQL migrations (`001`–`010`: `pgvector` HNSW, Spanish FTS + `pg_trgm`, RAGAS, feedback queue, provenance cache) |
-| [apps/backend/evals](apps/backend/evals) | Golden QA, retrieval, citation-verification, safety-triage, and semantic-cache benchmark datasets |
+| [apps/backend/migrations](apps/backend/migrations) | Additive SQL migrations (`001`–`011`: `pgvector` HNSW, Spanish FTS + `pg_trgm`, RAGAS, feedback queue, provenance cache, structured medicine cards) |
+| [apps/backend/evals](apps/backend/evals) | Golden QA, retrieval, citation-verification, safety-triage, semantic-cache, table-parsing, and medicine-cards benchmark datasets |
 | [.env.example](.env.example) | Root environment template |
 
 ---
@@ -118,7 +120,7 @@ flowchart TD
 ## Verify & Benchmark
 
 ```bash
-# Unit tests (112 passing) + frontend checks
+# Unit tests (117 passing) + frontend checks
 cd apps/backend && uv run pytest -q
 cd ../frontend && pnpm lint && pnpm build
 
@@ -129,4 +131,5 @@ uv run benchmark-citations
 uv run benchmark-safety
 uv run benchmark-cache
 uv run benchmark-tables
+uv run benchmark-cards
 ```

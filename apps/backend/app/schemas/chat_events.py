@@ -87,12 +87,15 @@ class TurnMetricsReported(BaseModel):
     estimated_cost_usd: float | None = None
     pricing_date: str | None = None
     cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None
+    answer_source: Literal["rag", "cache", "medicine_card", "safety_triage"] | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         data = handler(self)
         if data.get("cache_status") is None:
             data.pop("cache_status", None)
+        if data.get("answer_source") is None:
+            data.pop("answer_source", None)
         return data
 
 

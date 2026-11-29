@@ -1,0 +1,108 @@
+[
+  {
+    "case_id": "para-500-max-dose-adult",
+    "slice": "exact_fact",
+    "question": "¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta en adultos?",
+    "expected_filename": "PARACETAMOL500_Tableta.pdf",
+    "expected_pages": [1],
+    "required_fact_groups": [
+      ["3 g", "3g", "3000 mg", "3,000 mg", "3.000 mg"],
+      ["6 tabletas", "24 horas", "adultos"]
+    ]
+  },
+  {
+    "case_id": "para-100-pediatric-max-dose",
+    "slice": "exact_fact",
+    "question": "¿Cuál es la dosis máxima diaria de paracetamol 100 mg/ml solución oral en niños?",
+    "expected_filename": "PARACETAMOL100_SolucionOral.pdf",
+    "expected_pages": [1],
+    "required_fact_groups": [
+      ["60 mg/kg", "60 mg/kg/dia"],
+      ["15 mg/kg", "10 mg/kg", "tomas"]
+    ]
+  },
+  {
+    "case_id": "para-cafeina-pregnancy",
+    "slice": "exact_fact",
+    "question": "¿Se puede usar paracetamol 500 mg con cafeína en el embarazo?",
+    "expected_filename": "PARACETAMOL500_CAFEINA65_TABLETA.pdf",
+    "expected_pages": [4],
+    "required_fact_groups": [
+      ["300 mg", "cafeina"],
+      ["minima eficaz", "menor tiempo", "parto prematuro", "bajo peso"]
+    ]
+  },
+  {
+    "case_id": "ibu-susp-pediatric-max-dose",
+    "slice": "exact_fact",
+    "question": "¿Cuál es la dosis máxima diaria de ibuprofeno suspensión oral en niños?",
+    "expected_filename": "IBUPROFENO_SuspOral.pdf",
+    "expected_pages": [1],
+    "required_fact_groups": [
+      ["20-30 mg/kg", "20 a 30 mg/kg", "30 mg/kg"],
+      ["3 meses", "12 anos", "3 o 4 tomas", "tomas"]
+    ]
+  },
+  {
+    "case_id": "ibu-200-tab-max-dose",
+    "slice": "exact_fact",
+    "question": "¿Cuál es la dosis máxima diaria de ibuprofeno 200 mg tableta recubierta en adultos?",
+    "expected_filename": "IBUPROFENO_TabletaRecubierta.pdf",
+    "expected_pages": [1],
+    "required_fact_groups": [
+      ["1200 mg", "1.200 mg", "1,200 mg"],
+      ["24 horas", "dia", "4-6 horas", "3 dosis"]
+    ]
+  },
+  {
+    "case_id": "diclofenaco-sodico-gel-max-dose",
+    "slice": "exact_fact",
+    "question": "¿Cuál es la dosis máxima diaria de diclofenaco sódico gel en adultos?",
+    "expected_filename": "DICLOFENACO_SODICO_Gel.pdf",
+    "expected_pages": [1, 9],
+    "required_fact_groups": [
+      ["160 mg", "16 g"],
+      ["14 anos", "gel", "diclofenaco"]
+    ]
+  },
+  {
+    "case_id": "ambroxol-30-max-dose",
+    "slice": "exact_fact",
+    "question": "¿Cuál es la dosis máxima diaria de ambroxol 30 mg/5 ml solución oral en adultos?",
+    "expected_filename": "AMBROXOL 30.pdf",
+    "expected_pages": [1],
+    "required_fact_groups": [
+      ["120 mg"],
+      ["adultos", "dia"]
+    ]
+  },
+  {
+    "case_id": "dimenhidrinato-50-contraindications",
+    "slice": "exact_fact",
+    "question": "¿Cuáles son las contraindicaciones de dimenhidrinato 50 mg tableta?",
+    "expected_filename": "Dimenhidrinato 50mg Tableta.pdf",
+    "expected_pages": [1],
+    "required_fact_groups": [
+      ["hipersensibilidad"],
+      ["porfiria"]
+    ]
+  },
+  {
+    "case_id": "ambiguous-paracetamol-max-dose",
+    "slice": "ambiguous_presentation",
+    "question": "¿Cuál es la dosis máxima diaria de paracetamol?"
+  },
+  {
+    "case_id": "ambiguous-ibuprofeno-max-dose",
+    "slice": "ambiguous_presentation",
+    "question": "¿Cuál es la dosis máxima diaria de ibuprofeno?"
+  },
+  {
+    "case_id": "missing-pediatric-paracetamol-500-fallback",
+    "slice": "missing_field_fallback",
+    "question": "¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta para niños pequeños?",
+    "required_fact_groups": [
+      ["paracetamol"]
+    ]
+  }
+]
