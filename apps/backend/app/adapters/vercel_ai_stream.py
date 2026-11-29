@@ -6,6 +6,7 @@ from uuid import uuid4
 from app.schemas.chat_events import (
     ChatEvent,
     CitationsAvailable,
+    ComparisonReady,
     ConversationStarted,
     RetrievalStatusChanged,
     SafetyTriageApplied,
@@ -14,6 +15,7 @@ from app.schemas.chat_events import (
 )
 from app.schemas.rag_stream import (
     CitationEvent,
+    ComparisonEvent,
     ErrorEvent,
     FinishEvent,
     RetrievalStatus,
@@ -98,6 +100,10 @@ class VercelAIStream:
                 elif isinstance(event, SafetyTriageApplied):
                     yield encode_event(
                         SafetyTriageEvent(data=event.model_dump(mode="json"))
+                    )
+                elif isinstance(event, ComparisonReady):
+                    yield encode_event(
+                        ComparisonEvent(data=event.model_dump(mode="json"))
                     )
                 elif isinstance(event, TurnMetricsReported):
                     yield encode_event(

@@ -55,6 +55,43 @@ export const safetyTriageSchema = z.object({
   decision_ms: z.number().default(0),
 });
 
+export const comparisonCellSchema = z.object({
+  status: z.enum(["cited", "unavailable", "ambiguous", "conflicting"]),
+  value: z.string().default(""),
+  qualifier: z.string().nullable().optional(),
+  citation_label: z.string().nullable().optional(),
+  source_page: z.number().int().nullable().optional(),
+  reason: z.string().nullable().optional(),
+});
+
+export const comparisonRowSchema = z.object({
+  field_key: z.string(),
+  label: z.string(),
+  left: comparisonCellSchema,
+  right: comparisonCellSchema,
+});
+
+export const comparedProductSchema = z.object({
+  query: z.string(),
+  display_name: z.string(),
+  active_ingredient: z.string().default(""),
+  formulation: z.string().default(""),
+  strength: z.string().default(""),
+  document_id: z.string().nullable().optional(),
+  doc_hash: z.string().nullable().optional(),
+  filename: z.string().nullable().optional(),
+  source_mode: z.enum(["medicine_card", "retrieval", "ambiguous", "unresolved"]),
+  ambiguity_options: z.array(z.string()).default([]),
+});
+
+export const comparisonReadySchema = z.object({
+  left: comparedProductSchema,
+  right: comparedProductSchema,
+  rows: z.array(comparisonRowSchema).default([]),
+  population_focus: z.string().default("general"),
+  disclaimer: z.string().nullable().optional(),
+});
+
 export const turnMetricsSchema = z.object({
   durations_ms: z.record(z.string(), z.number()).default({}),
   marks_ms: z.record(z.string(), z.number()).default({}),
@@ -62,19 +99,27 @@ export const turnMetricsSchema = z.object({
   estimated_cost_usd: z.number().nullable().optional(),
   pricing_date: z.string().nullable().optional(),
   cache_status: z.enum(["miss", "exact_hit", "semantic_hit", "bypass"]).nullable().optional(),
-  answer_source: z.enum(["rag", "cache", "medicine_card", "safety_triage"]).nullable().optional(),
+  answer_source: z
+    .enum(["rag", "cache", "medicine_card", "comparison", "safety_triage"])
+    .nullable()
+    .optional(),
 });
 
 export type Citation = z.infer<typeof citationSchema>;
 export type RetrievalStatus = z.infer<typeof retrievalStatusSchema>;
 export type ModelUsage = z.infer<typeof modelUsageSchema>;
 export type SafetyTriage = z.infer<typeof safetyTriageSchema>;
+export type ComparisonCell = z.infer<typeof comparisonCellSchema>;
+export type ComparisonRow = z.infer<typeof comparisonRowSchema>;
+export type ComparedProduct = z.infer<typeof comparedProductSchema>;
+export type ComparisonReady = z.infer<typeof comparisonReadySchema>;
 export type TurnMetrics = z.infer<typeof turnMetricsSchema>;
 
 export type RagDataParts = {
   status: RetrievalStatus;
   safety: SafetyTriage;
   citation: Citation;
+  comparison: ComparisonReady;
   metrics: TurnMetrics;
 };
 
@@ -82,5 +127,6 @@ export const ragDataPartSchemas: UIDataPartSchemas = {
   "data-status": retrievalStatusSchema,
   "data-safety": safetyTriageSchema,
   "data-citation": citationSchema,
+  "data-comparison": comparisonReadySchema,
   "data-metrics": turnMetricsSchema,
 };

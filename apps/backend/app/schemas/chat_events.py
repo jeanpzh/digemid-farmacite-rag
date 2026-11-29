@@ -78,6 +78,45 @@ class SafetyTriageApplied(BaseModel):
     decision_ms: float = 0.0
 
 
+class ComparisonCell(BaseModel):
+    status: Literal["cited", "unavailable", "ambiguous", "conflicting"]
+    value: str = ""
+    qualifier: str | None = None
+    citation_label: str | None = None
+    source_page: int | None = None
+    reason: str | None = None
+
+
+class ComparisonRow(BaseModel):
+    field_key: str
+    label: str
+    left: ComparisonCell
+    right: ComparisonCell
+
+
+class ComparedProduct(BaseModel):
+    query: str
+    display_name: str
+    active_ingredient: str = ""
+    formulation: str = ""
+    strength: str = ""
+    document_id: str | None = None
+    doc_hash: str | None = None
+    filename: str | None = None
+    source_mode: Literal["medicine_card", "retrieval", "ambiguous", "unresolved"]
+    ambiguity_options: list[str] = Field(default_factory=list)
+
+
+class ComparisonReady(BaseModel):
+    """Typed side-by-side medicine comparison table with per-cell page citations (#6)."""
+
+    left: ComparedProduct
+    right: ComparedProduct
+    rows: list[ComparisonRow] = Field(default_factory=list)
+    population_focus: str = "general"
+    disclaimer: str | None = None
+
+
 class TurnMetricsReported(BaseModel):
     """Emitted once at the end of a turn (#12 per-answer cost and latency)."""
 
@@ -87,7 +126,7 @@ class TurnMetricsReported(BaseModel):
     estimated_cost_usd: float | None = None
     pricing_date: str | None = None
     cache_status: Literal["miss", "exact_hit", "semantic_hit", "bypass"] | None = None
-    answer_source: Literal["rag", "cache", "medicine_card", "safety_triage"] | None = None
+    answer_source: Literal["rag", "cache", "medicine_card", "comparison", "safety_triage"] | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
@@ -111,6 +150,7 @@ ChatEvent: TypeAlias = (
     | SafetyTriageApplied
     | RetrievalStatusChanged
     | CitationsAvailable
+    | ComparisonReady
     | TextDelta
     | TurnMetricsReported
 )

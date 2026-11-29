@@ -3,6 +3,7 @@ import type { TurnMetrics } from "@/lib/validation/rag-stream";
 const STAGE_ORDER = [
   "safety_triage",
   "medicine_card",
+  "comparison",
   "cache_lookup",
   "router",
   "embedding",
@@ -18,6 +19,7 @@ const STAGE_ORDER = [
 const STAGE_LABELS: Record<string, string> = {
   safety_triage: "Triaje de seguridad",
   medicine_card: "Ficha estructurada",
+  comparison: "Comparación verificada",
   cache_lookup: "Búsqueda en caché",
   router: "Enrutador LLM",
   embedding: "Embeddings",

@@ -89,6 +89,11 @@ class SafetyTriageEvent(BaseModel):
     data: dict
 
 
+class ComparisonEvent(BaseModel):
+    type: Literal["data-comparison"] = "data-comparison"
+    data: dict
+
+
 class TextStartEvent(BaseModel):
     type: Literal["text-start"] = "text-start"
     id: str
@@ -126,6 +131,7 @@ StreamEvent = (
     | RetrievalStatusEvent
     | SafetyTriageEvent
     | CitationEvent
+    | ComparisonEvent
     | TurnMetricsEvent
     | TextStartEvent
     | TextDeltaEvent
