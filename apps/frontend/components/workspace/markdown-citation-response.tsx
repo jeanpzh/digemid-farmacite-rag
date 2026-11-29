@@ -1,6 +1,9 @@
 "use client";
 
-import { CitationPart } from "@/components/workspace/citation-part";
+import {
+  CitationPart,
+  type CitationFlag,
+} from "@/components/workspace/citation-part";
 import type { ChatMessage } from "@/components/workspace/workspace-provider";
 import type {
   Citation,
@@ -9,6 +12,7 @@ import type {
   TurnMetrics,
 } from "@/lib/validation/rag-stream";
 import {
+  citationClaimIndexFromHref,
   citationLabelFromHref,
   citationRemarkPlugin,
 } from "@/lib/citation-markdown";
@@ -23,6 +27,7 @@ type CitationPartData = Extract<
 >;
 
 export function MarkdownCitationResponse({
+  citationFlags,
   citations,
   isStreaming,
   active,
@@ -34,6 +39,8 @@ export function MarkdownCitationResponse({
 }: {
   active: boolean;
   activeCitationId: string | null;
+  /** Flags keyed by claim index, for markers tagged `[Sx!i]`. */
+  citationFlags?: ReadonlyMap<number, CitationFlag>;
   className?: string;
   citations: Citation[];
   isStreaming: boolean;
@@ -57,10 +64,12 @@ export function MarkdownCitationResponse({
           void _node;
           const label = citationLabelFromHref(href);
           const citation = label ? citationByLabel.get(label) : undefined;
+          const claimIndex = citationClaimIndexFromHref(href);
           return citation ? (
             <CitationPart
               active={active && activeCitationId === citation.id}
               citation={citation}
+              flag={claimIndex === null ? undefined : citationFlags?.get(claimIndex)}
               onClick={() => onCitationClick(citation, citations, messageId)}
             />
           ) : (

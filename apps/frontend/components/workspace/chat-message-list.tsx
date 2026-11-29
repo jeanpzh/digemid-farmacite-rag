@@ -2,7 +2,6 @@
 
 import {
   ArrowRightIcon,
-  CheckCircleIcon,
   FileTextIcon,
 } from "@phosphor-icons/react";
 import {
@@ -17,8 +16,9 @@ import {
   ThumbsDownIcon,
   XCircleIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import type { CitationFlag } from "@/components/workspace/citation-part";
 import { ComparisonTableCard } from "@/components/workspace/comparison-table-card";
 import type { ChatMessage } from "@/components/workspace/workspace-provider";
 import {
@@ -42,7 +42,11 @@ import {
   summarizeTurnMetrics,
 } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
-import type { CitationVerificationState, CitationVerdictKind } from "@/lib/validation/citation-verification";
+import type {
+  CitationVerdictKind,
+  CitationVerificationReport,
+  CitationVerificationState,
+} from "@/lib/validation/citation-verification";
 import {
   FEEDBACK_REASON_LABELS,
   feedbackSubmitResponseSchema,
@@ -55,6 +59,12 @@ import type {
   TurnMetrics,
 } from "@/lib/validation/rag-stream";
 import type { TurnEvalState } from "@/lib/validation/ragas";
+import {
+  annotateFlaggedMarkers,
+  getAnswerTrustStatus,
+  isFlaggedVerdict,
+  type AnswerTrustStatus,
+} from "@/lib/verification-status";
 import { getCitationDocumentType } from "@/lib/workspace-view-model";
 
 export function ChatMessageList({
@@ -214,6 +224,7 @@ function AssistantParts({
   ) => void;
   question: string;
 }) {
+  const [verificationOpen, setVerificationOpen] = useState<boolean | null>(null);
   const citations = getAssistantCitations(message.parts);
   const comparison = getAssistantComparison(message.parts);
   const metrics = getAssistantMetrics(message.parts);
@@ -223,36 +234,72 @@ function AssistantParts({
     (part) => part.type === "text" && part.state === "streaming",
   );
   const isPending = isRetrieving || isStreaming;
+  const isUrgent = safety?.level === "urgent";
+  const trust = getAnswerTrustStatus(citations.length, citationVerification);
+  const report =
+    !isStreaming && citationVerification?.status === "ready"
+      ? citationVerification.data
+      : null;
+  const displayText = report ? annotateFlaggedMarkers(text, report.claims) : text;
+  const citationFlags = new Map<number, CitationFlag>();
+  report?.claims.forEach((claim, index) => {
+    if (isFlaggedVerdict(claim.verdict)) {
+      citationFlags.set(index, {
+        label: VERDICT_META[claim.verdict].label,
+        reason: claim.reason,
+      });
+    }
+  });
+  const verificationExpanded = verificationOpen ?? trust.kind === "flagged";
+  const verificationPanelId = `verification-${message.id}`;
+  const noun = comparison ? "Comparación" : "Respuesta";
+  const heading = isUrgent
+    ? "Orientación de emergencia"
+    : isPending
+      ? "Generando respuesta"
+      : trust.kind === "verified"
+        ? `${noun} verificada`
+        : trust.kind === "no-sources"
+          ? `${noun} sin fuentes citadas`
+          : `${noun} con fuentes`;
+
+  function reviewFlaggedClaims() {
+    setVerificationOpen(true);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById(verificationPanelId)
+        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
-        <h2 className="font-editorial text-[1.55rem] font-semibold tracking-[-0.025em] text-foreground">
-          {safety?.level === "urgent"
-            ? "Orientación de emergencia"
-            : isPending
-              ? "Generando respuesta"
-              : comparison
-                ? "Comparación verificada"
-                : "Respuesta verificada"}
-        </h2>
-        {!isPending && citations.length ? (
-          <span className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border border-brand-accent/30 bg-brand-accent/10 px-2.5 text-[11px] font-medium text-foreground">
-            <CheckCircleIcon className="size-4" weight="regular" aria-hidden="true" />
-            Verificado
-          </span>
-        ) : null}
+      <div className="space-y-2 border-b border-border pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="font-editorial text-[1.55rem] font-semibold tracking-[-0.025em] text-foreground">
+            {heading}
+          </h2>
+          {!isPending && !isUrgent ? (
+            <AnswerTrustChip
+              controlsId={verificationPanelId}
+              onReview={reviewFlaggedClaims}
+              status={trust}
+            />
+          ) : null}
+        </div>
+        {!isPending && metrics ? <AnswerProvenance metrics={metrics} /> : null}
       </div>
       {safety ? <SafetyTriageBanner safety={safety} /> : null}
       <MarkdownCitationResponse
         activeCitationId={activeCitationId}
         active={active}
+        citationFlags={citationFlags}
         citations={citations}
         className="font-editorial text-[1.08rem] leading-8 text-foreground [&_p]:my-0"
         isStreaming={isStreaming}
         onCitationClick={onCitationClick}
         messageId={message.id}
-        text={text}
+        text={displayText}
       />
       {comparison ? (
         <ComparisonTableCard
@@ -264,22 +311,15 @@ function AssistantParts({
           onCitationClick={onCitationClick}
         />
       ) : null}
-      {!isStreaming && metrics ? <TurnMetricsBar metrics={metrics} /> : null}
-      {!isStreaming && citationVerification ? (
-        <CitationVerificationBadge
+      {report ? (
+        <CitationVerificationPanel
           citations={citations}
+          expanded={verificationExpanded}
+          id={verificationPanelId}
           messageId={message.id}
           onCitationClick={onCitationClick}
-          verification={citationVerification}
-        />
-      ) : null}
-      {evaluation ? <TurnEvaluationBadge evaluation={evaluation} /> : null}
-      {!isPending && text && question ? (
-        <TurnFeedbackControl
-          answer={text}
-          citations={citations}
-          question={question}
-          turnId={message.id}
+          onExpandedChange={setVerificationOpen}
+          report={report}
         />
       ) : null}
       {!isStreaming && citations.length ? (
@@ -290,7 +330,166 @@ function AssistantParts({
           onCitationClick={onCitationClick}
         />
       ) : null}
+      {!isPending && text && question ? (
+        <TurnFeedbackControl
+          answer={text}
+          citations={citations}
+          question={question}
+          turnId={message.id}
+        />
+      ) : null}
+      {evaluation ? <TurnEvaluationBadge evaluation={evaluation} /> : null}
+      {!isStreaming && metrics ? <TurnMetricsBar metrics={metrics} /> : null}
     </div>
+  );
+}
+
+const chipBase =
+  "inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium";
+
+function AnswerTrustChip({
+  controlsId,
+  onReview,
+  status,
+}: {
+  controlsId: string;
+  onReview: () => void;
+  status: AnswerTrustStatus;
+}) {
+  let chip: ReactNode;
+  switch (status.kind) {
+    case "checking":
+      chip = (
+        <span className={cn(chipBase, "border-border bg-card text-muted-foreground")}>
+          <span
+            aria-hidden="true"
+            className="size-1.5 rounded-full bg-brand-accent motion-safe:animate-pulse"
+          />
+          Verificando citas…
+        </span>
+      );
+      break;
+    case "verified":
+      chip = (
+        <span
+          className={cn(
+            chipBase,
+            "border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+          )}
+        >
+          <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
+          Citas verificadas · {status.total}/{status.total}
+        </span>
+      );
+      break;
+    case "flagged":
+      chip = (
+        <button
+          aria-controls={controlsId}
+          className={cn(
+            chipBase,
+            "border-amber-600/45 bg-amber-500/12 text-amber-900 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 dark:text-amber-100",
+          )}
+          onClick={onReview}
+          type="button"
+        >
+          <AlertTriangleIcon className="size-3.5" aria-hidden="true" />
+          {status.flagged} de {status.total}{" "}
+          {status.total === 1 ? "afirmación" : "afirmaciones"} por revisar
+        </button>
+      );
+      break;
+    case "partial":
+      chip = (
+        <span className={cn(chipBase, "border-border bg-card text-muted-foreground")}>
+          <HelpCircleIcon className="size-3.5" aria-hidden="true" />
+          Verificación parcial · {status.unchecked} sin verificar
+        </span>
+      );
+      break;
+    case "unavailable":
+      chip = (
+        <span className={cn(chipBase, "border-border bg-card text-muted-foreground")}>
+          <HelpCircleIcon className="size-3.5" aria-hidden="true" />
+          Citas sin verificación automática
+        </span>
+      );
+      break;
+    case "no-claims":
+      chip = (
+        <span className={cn(chipBase, "border-border bg-card text-muted-foreground")}>
+          <HelpCircleIcon className="size-3.5" aria-hidden="true" />
+          Sin afirmaciones verificables
+        </span>
+      );
+      break;
+    case "no-sources":
+      chip = (
+        <span
+          className={cn(
+            chipBase,
+            "border-amber-600/45 bg-amber-500/12 text-amber-900 dark:text-amber-100",
+          )}
+        >
+          <AlertTriangleIcon className="size-3.5" aria-hidden="true" />
+          Sin fuentes oficiales
+        </span>
+      );
+      break;
+  }
+  return <div role="status">{chip}</div>;
+}
+
+function AnswerProvenance({ metrics }: { metrics: TurnMetrics }) {
+  const chips: { key: string; label: string; className: string; title: string }[] = [];
+  if (metrics.answer_source === "medicine_card") {
+    chips.push({
+      key: "card",
+      label: "Ficha verificada",
+      title: "Respuesta tomada de una ficha estructurada revisada por un farmacéutico",
+      className: "border-sky-600/35 bg-sky-500/10 text-sky-800 dark:text-sky-200",
+    });
+  }
+  if (metrics.language === "quz") {
+    chips.push({
+      key: "quz",
+      label: "Quechua Sureño",
+      title: "Respuesta en Quechua Sureño con referencia clínica en español",
+      className: "border-violet-600/35 bg-violet-500/10 text-violet-800 dark:text-violet-200",
+    });
+  }
+  if (metrics.reading_level === "plain") {
+    chips.push({
+      key: "plain",
+      label: "Lenguaje sencillo",
+      title: "Explicación simplificada que conserva dosis y advertencias exactas",
+      className: "border-teal-600/35 bg-teal-500/10 text-teal-800 dark:text-teal-200",
+    });
+  }
+  if (metrics.cache_status === "exact_hit" || metrics.cache_status === "semantic_hit") {
+    chips.push({
+      key: "cache",
+      label: metrics.cache_status === "exact_hit" ? "Caché exacta" : "Caché semántica",
+      title: "Respuesta reutilizada de una consulta anterior equivalente",
+      className: "border-border bg-card text-muted-foreground",
+    });
+  }
+  if (!chips.length) return null;
+  return (
+    <ul aria-label="Origen de la respuesta" className="flex flex-wrap gap-1.5">
+      {chips.map((chip) => (
+        <li
+          className={cn(
+            "rounded-md border px-2 py-0.5 text-[11px] font-semibold",
+            chip.className,
+          )}
+          key={chip.key}
+          title={chip.title}
+        >
+          {chip.label}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -345,15 +544,6 @@ function SafetyTriageBanner({ safety }: { safety: SafetyTriage }) {
 function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
   const [expanded, setExpanded] = useState(false);
   const summary = summarizeTurnMetrics(metrics);
-  const isMedicineCard = metrics.answer_source === "medicine_card";
-  const isComparison = metrics.answer_source === "comparison";
-  const cacheLabel =
-    metrics.cache_status === "exact_hit"
-      ? "Caché exacta"
-      : metrics.cache_status === "semantic_hit"
-        ? "Caché semántica"
-        : null;
-
   return (
     <div className="rounded-xl border border-border bg-card/70">
       <button
@@ -363,31 +553,6 @@ function TurnMetricsBar({ metrics }: { metrics: TurnMetrics }) {
         type="button"
       >
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted-foreground">
-          {isMedicineCard ? (
-            <span className="rounded-md border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-              Ficha verificada
-            </span>
-          ) : null}
-          {isComparison ? (
-            <span className="rounded-md border border-indigo-500/35 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-              Comparación verificada
-            </span>
-          ) : null}
-          {metrics.language === "quz" ? (
-            <span className="rounded-md border border-violet-500/35 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
-              Quechua Sureño
-            </span>
-          ) : null}
-          {metrics.reading_level === "plain" ? (
-            <span className="rounded-md border border-teal-500/35 bg-teal-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
-              Lenguaje sencillo
-            </span>
-          ) : null}
-          {cacheLabel ? (
-            <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-              {cacheLabel}
-            </span>
-          ) : null}
           <span className="inline-flex items-center gap-1 font-medium text-foreground">
             <ClockIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
             TTFT <strong className="font-mono">{formatDurationMs(summary.firstTokenMs)}</strong>
@@ -533,42 +698,28 @@ const VERDICT_META: Record<
   },
 };
 
-function CitationVerificationBadge({
+function CitationVerificationPanel({
   citations,
+  expanded,
+  id,
   messageId,
   onCitationClick,
-  verification,
+  onExpandedChange,
+  report,
 }: {
   citations: Citation[];
+  expanded: boolean;
+  id: string;
   messageId: string;
   onCitationClick: (
     citation: Citation,
     citations: Citation[],
     messageId: string,
   ) => void;
-  verification: CitationVerificationState;
+  onExpandedChange: (expanded: boolean) => void;
+  report: CitationVerificationReport;
 }) {
-  const [expanded, setExpanded] = useState(false);
-
-  if (verification.status === "loading") {
-    return (
-      <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
-        <span className="size-1.5 animate-pulse rounded-full bg-brand-accent" />
-        Verificando cada afirmación contra su página citada…
-      </div>
-    );
-  }
-
-  if (verification.status === "error") {
-    return (
-      <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
-        <HelpCircleIcon className="size-3.5 shrink-0" aria-hidden="true" />
-        {verification.message}
-      </div>
-    );
-  }
-
-  const report = verification.data;
+  const [showAllClaims, setShowAllClaims] = useState(false);
   if (report.claims.length === 0) return null;
 
   const hasFlags = report.flagged_count > 0;
@@ -579,17 +730,36 @@ function CitationVerificationBadge({
       ? `${Math.round(report.attribution_precision * 100)}%`
       : null;
 
+  // Flagged claims first so the reader sees what needs checking.
+  const orderedClaims = report.claims
+    .map((claim, index) => ({ claim, index }))
+    .sort(
+      (a, b) =>
+        Number(isFlaggedVerdict(b.claim.verdict)) -
+          Number(isFlaggedVerdict(a.claim.verdict)) || a.index - b.index,
+    );
+  const flaggedClaimCount = orderedClaims.filter(({ claim }) =>
+    isFlaggedVerdict(claim.verdict),
+  ).length;
+  const visibleClaims =
+    showAllClaims || flaggedClaimCount === 0
+      ? orderedClaims
+      : orderedClaims.slice(0, flaggedClaimCount);
+
   return (
-    <div
+    <section
+      aria-label="Verificación de citas por afirmación"
       className={cn(
-        "rounded-xl border bg-card/80",
+        "scroll-mt-4 rounded-xl border bg-card/80",
         hasFlags ? "border-amber-500/40" : "border-border",
       )}
+      id={id}
     >
       <button
+        aria-controls={`${id}-claims`}
         aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-muted/60"
-        onClick={() => setExpanded((prev) => !prev)}
+        className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-accent"
+        onClick={() => onExpandedChange(!expanded)}
         type="button"
       >
         <span className="flex flex-wrap items-center gap-2 font-medium text-foreground">
@@ -638,15 +808,20 @@ function CitationVerificationBadge({
       </button>
 
       {expanded ? (
-        <div className="space-y-2.5 border-t border-border px-3.5 py-3">
-          {report.claims.map((claim, idx) => {
+        <div className="space-y-2.5 border-t border-border px-3.5 py-3" id={`${id}-claims`}>
+          {visibleClaims.map(({ claim, index: idx }) => {
             const meta = VERDICT_META[claim.verdict];
             const suggestedCitation = claim.suggested_label
               ? citationByLabel.get(claim.suggested_label)
               : undefined;
             return (
               <div
-                className="space-y-1 rounded-lg border border-border/70 bg-background/70 p-2.5 text-xs"
+                className={cn(
+                  "space-y-1 rounded-lg border bg-background/70 p-2.5 text-xs",
+                  isFlaggedVerdict(claim.verdict)
+                    ? "border-amber-500/45"
+                    : "border-border/70",
+                )}
                 key={`claim-verdict-${idx}-${claim.start}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -698,13 +873,22 @@ function CitationVerificationBadge({
               </div>
             );
           })}
+          {visibleClaims.length < orderedClaims.length ? (
+            <button
+              className="rounded-md px-1 py-0.5 text-xs font-medium text-foreground underline underline-offset-4 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-accent"
+              onClick={() => setShowAllClaims(true)}
+              type="button"
+            >
+              Mostrar las {orderedClaims.length} afirmaciones
+            </button>
+          ) : null}
           <p className="font-mono text-[10px] text-muted-foreground">
             Verificado en {formatDurationMs(report.latency_ms)}
             {report.judge_model ? ` · ${report.judge_model}` : ""}
           </p>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 

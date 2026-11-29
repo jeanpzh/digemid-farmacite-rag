@@ -1,14 +1,24 @@
 import { visitParents } from "unist-util-visit-parents";
 import type { PhrasingContent, Root, Text } from "mdast";
 
-const citationMarkerPattern = /\[(S\d+)\]/g;
+// `[S2]`, or `[S2!3]` when the marker belongs to flagged claim #3
+// (see annotateFlaggedMarkers in lib/verification-status.ts).
+const citationMarkerPattern = /\[(S\d+)(?:!(\d+))?\]/g;
 const citationLinkPrefix = "#citation-";
 
 export function citationLabelFromHref(href: unknown) {
   if (typeof href !== "string" || !href.startsWith(citationLinkPrefix)) {
     return null;
   }
-  return href.slice(citationLinkPrefix.length);
+  return href.slice(citationLinkPrefix.length).split("!")[0];
+}
+
+export function citationClaimIndexFromHref(href: unknown) {
+  if (typeof href !== "string" || !href.startsWith(citationLinkPrefix)) {
+    return null;
+  }
+  const [, index] = href.slice(citationLinkPrefix.length).split("!");
+  return index === undefined ? null : Number(index);
 }
 
 export function citationRemarkPlugin(labels: ReadonlySet<string>) {
@@ -41,10 +51,11 @@ export function citationRemarkPlugin(labels: ReadonlySet<string>) {
         if (start > cursor) {
           replacements.push({ type: "text", value: node.value.slice(cursor, start) });
         }
+        const claimIndex = match[2];
         replacements.push({
           type: "link",
-          url: `${citationLinkPrefix}${label}`,
-          children: [{ type: "text", value: match[0] }],
+          url: `${citationLinkPrefix}${label}${claimIndex ? `!${claimIndex}` : ""}`,
+          children: [{ type: "text", value: `[${label}]` }],
         });
         cursor = start + match[0].length;
       }
