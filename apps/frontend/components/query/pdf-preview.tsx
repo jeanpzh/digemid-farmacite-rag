@@ -8,7 +8,7 @@ import {
   ZoomOutIcon,
 } from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 import { getDocumentPdfUrl } from "@/lib/document-url";
 import {
@@ -25,6 +25,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 const PAGE_WIDTH = 480;
+// Horizontal padding of PDF_FRAME_CLASS (p-3) plus its border.
+const FRAME_GUTTER = 26;
 const PDF_FRAME_CLASS =
   "relative flex aspect-[0.78] w-full max-h-[64dvh] min-h-0 items-start justify-center overflow-auto rounded-xl border border-border bg-[#e9e4da] p-3 shadow-inner dark:bg-muted";
 
@@ -90,6 +92,19 @@ function PdfDocumentViewer({
   const [numPages, setNumPages] = useState<number | null>(null);
   const [scale, setScale] = useState(1);
   const [hasError, setHasError] = useState(false);
+  const [availableWidth, setAvailableWidth] = useState<number | null>(null);
+  // Fit the page to narrow containers (phones, bottom sheet) instead of
+  // overflowing a fixed 480px canvas.
+  const measureRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setAvailableWidth(Math.floor(entry.contentRect.width) - FRAME_GUTTER);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const baseWidth =
+    availableWidth === null ? PAGE_WIDTH : Math.max(200, Math.min(PAGE_WIDTH, availableWidth));
 
   function renderPage() {
     return (
@@ -101,7 +116,7 @@ function PdfDocumentViewer({
           pageNumber={page}
           renderAnnotationLayer
           renderTextLayer
-          width={Math.round(PAGE_WIDTH * scale)}
+          width={Math.round(baseWidth * scale)}
         />
       </PdfPageFrame>
     );
@@ -139,9 +154,9 @@ function PdfDocumentViewer({
   );
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" ref={measureRef}>
       <div className="rounded-xl border border-border bg-card px-2.5 py-2 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-0.5">
             <button
               aria-label="Página anterior"
@@ -156,7 +171,7 @@ function PdfDocumentViewer({
             >
               <ChevronLeftIcon className="size-4" aria-hidden="true" />
             </button>
-            <span className="min-w-24 text-center text-[11px] font-medium tabular-nums text-foreground">
+            <span className="min-w-20 text-center text-[11px] font-medium tabular-nums text-foreground">
               Página {page} de {totalPages ?? "—"}
             </span>
             <button
@@ -173,7 +188,7 @@ function PdfDocumentViewer({
               <ChevronRightIcon className="size-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex items-center gap-0.5 border-l border-border pl-2">
+          <div className="flex items-center gap-0.5 sm:border-l sm:border-border sm:pl-2">
             <button
               aria-label="Reducir zoom"
               className={controlClassName}
