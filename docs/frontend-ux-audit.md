@@ -106,7 +106,9 @@ See the commits on `feat/frontend-ux` and the "Implementation notes" section bel
 
 ## Implementation notes
 
-Ideas 1–8 are implemented on `feat/frontend-ux`. Idea 7 is partial: the reorder and provenance chips are done, the semantic tokens are not.
+Ideas 1–8 are implemented on `feat/frontend-ux`. The semantic status tokens (idea 9) are not part of this branch, so the new amber and rose states still use raw Tailwind palette classes.
+
+An ambiguous medicine-card lookup (`chat.py`, `card_result.status == "ambiguous"`) replies with a clarifying question, `answer_source: medicine_card` and no citations. The header reads "Precise la presentación" there and shows no "Sin fuentes oficiales" chip, because it is a question, not an unsourced answer.
 
 | Idea | Commit | Files |
 | --- | --- | --- |

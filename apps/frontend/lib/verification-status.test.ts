@@ -9,6 +9,7 @@ import {
 const answer =
   "  Dosis 500 mg [S1].\n\nNo combinar [S2]. Evitar alcohol [S2].";
 const trimmed = answer.trim();
+const labels = new Set(["S1", "S2"]);
 const span = (from: string, through: string) => {
   const start = trimmed.indexOf(from);
   return { start, end: trimmed.indexOf(through, start) + through.length };
@@ -33,14 +34,19 @@ test("tags only the marker inside the flagged claim span", () => {
     claim("Evitar alcohol", "[S2]", "insufficient_evidence"),
   ];
   assert.equal(
-    annotateFlaggedMarkers(answer, claims),
+    annotateFlaggedMarkers(answer, claims, labels),
     "  Dosis 500 mg [S1].\n\nNo combinar [S2]. Evitar alcohol [S2!2].",
   );
 });
 
 test("skips tagging when the span does not contain the marker", () => {
   const bad = { ...claim("Evitar alcohol", "[S2]", "insufficient_evidence"), start: 0, end: 5 };
-  assert.equal(annotateFlaggedMarkers(answer, [bad]), answer);
+  assert.equal(annotateFlaggedMarkers(answer, [bad], labels), answer);
+});
+
+test("leaves markers for labels outside the streamed citations untouched", () => {
+  const unknown = claim("Evitar alcohol", "[S2]", "insufficient_evidence");
+  assert.equal(annotateFlaggedMarkers(answer, [unknown], new Set(["S1"])), answer);
 });
 
 test("only a clean, finished report counts as verified", () => {

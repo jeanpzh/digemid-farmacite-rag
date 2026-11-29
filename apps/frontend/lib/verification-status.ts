@@ -61,11 +61,13 @@ const MARKER_PATTERN = /\[(S\d+)\]/g;
  * Claim offsets index into the trimmed answer (that is what chat-page posts
  * to /verify-citations). A marker is only tagged when the claim's span
  * really contains it, so an offset mismatch degrades to "no inline flag"
- * instead of flagging the wrong marker.
+ * instead of flagging the wrong marker. Labels that are not among the
+ * streamed citations stay untouched: the renderer shows them as plain text.
  */
 export function annotateFlaggedMarkers(
   text: string,
   claims: readonly CitationClaimVerdict[],
+  knownLabels: ReadonlySet<string>,
 ): string {
   const flagged = claims
     .map((claim, index) => ({ claim, index }))
@@ -76,6 +78,7 @@ export function annotateFlaggedMarkers(
   const answer = text.trim();
 
   return text.replace(MARKER_PATTERN, (marker, label: string, offset: number) => {
+    if (!knownLabels.has(label)) return marker;
     const position = offset - leading;
     if (position < 0 || position >= answer.length) return marker;
     const hit = flagged.find(

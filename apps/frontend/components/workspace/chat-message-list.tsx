@@ -242,7 +242,13 @@ function AssistantParts({
     !isStreaming && citationVerification?.status === "ready"
       ? citationVerification.data
       : null;
-  const displayText = report ? annotateFlaggedMarkers(text, report.claims) : text;
+  const displayText = report
+    ? annotateFlaggedMarkers(
+        text,
+        report.claims,
+        new Set(citations.map((citation) => citation.label)),
+      )
+    : text;
   const citationFlags = new Map<number, CitationFlag>();
   report?.claims.forEach((claim, index) => {
     if (isFlaggedVerdict(claim.verdict)) {
@@ -252,6 +258,10 @@ function AssistantParts({
       });
     }
   });
+  // An ambiguous medicine-card lookup replies with a clarifying question and
+  // no citations (chat.py); that is not an unsourced answer.
+  const isClarification =
+    citations.length === 0 && metrics?.answer_source === "medicine_card";
   const verificationExpanded = verificationOpen ?? trust.kind === "flagged";
   const verificationPanelId = `verification-${message.id}`;
   const noun = comparison ? "Comparación" : "Respuesta";
@@ -259,7 +269,9 @@ function AssistantParts({
     ? "Orientación de emergencia"
     : isPending
       ? "Generando respuesta"
-      : trust.kind === "verified"
+      : isClarification
+        ? "Precise la presentación"
+        : trust.kind === "verified"
         ? `${noun} verificada`
         : trust.kind === "no-sources"
           ? `${noun} sin fuentes citadas`
@@ -287,7 +299,7 @@ function AssistantParts({
           <h2 className="font-editorial text-[1.55rem] font-semibold tracking-[-0.025em] text-foreground">
             {heading}
           </h2>
-          {!isPending && !isUrgent ? (
+          {!isPending && !isUrgent && !isClarification ? (
             <AnswerTrustChip
               controlsId={verificationPanelId}
               onReview={reviewFlaggedClaims}
@@ -543,7 +555,7 @@ function SafetyTriageBanner({ safety }: { safety: SafetyTriage }) {
                         ? "border-rose-700 bg-rose-700 text-white hover:bg-rose-800 dark:border-rose-300 dark:bg-rose-300 dark:text-rose-950 dark:hover:bg-rose-200"
                         : "border-amber-600/50 bg-background text-foreground hover:bg-muted",
                     )}
-                    href={`tel:${contact.number.replace(/\D/g, "")}`}
+                    href={`tel:${contact.number.replace(/[^\d+]/g, "")}`}
                   >
                     <PhoneIcon className="size-4" aria-hidden="true" />
                     <span>{contact.label}</span>
