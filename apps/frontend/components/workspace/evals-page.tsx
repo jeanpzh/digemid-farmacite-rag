@@ -1,66 +1,193 @@
 "use client";
 
-import {
-  CheckCircle2Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ClockIcon,
-  FileTextIcon,
-  RefreshCwIcon,
-  ShieldCheckIcon,
-  XCircleIcon,
-} from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { EvalResults, type EvalBaseline, type EvalCase, type EvalMetrics } from "@/components/ui/chatcn/eval-results";
+import { StatCard, StatCardGroup } from "@/components/ui/chatcn/stat-card";
 import { FeedbackQueuePanel } from "@/components/workspace/feedback-queue-panel";
+import { MobileSidebarTrigger } from "@/components/workspace/mobile-sidebar-trigger";
 import { cn } from "@/lib/utils";
-import {
-  evalRunDetailResponseSchema,
-  evalRunsResponseSchema,
-  type EvalResult,
-  type EvalRun,
-} from "@/lib/validation/ragas";
+import { evalRunDetailResponseSchema, evalRunsResponseSchema, type EvalResult, type EvalRun } from "@/lib/validation/ragas";
 
-const CATEGORY_LABELS: Record<string, string> = {
-  all: "Todas",
-  standalone: "Standalone",
-  followup: "Seguimiento",
-  multi_medicine: "Multimedicamento",
-  out_of_domain: "Fuera de dominio",
+const PASS_THRESHOLD = 0.85;
+const CATEGORY_LABELS: Record<string, string> = { all: "Todas", standalone: "Standalone", followup: "Seguimiento", multi_medicine: "Multimedicamento", out_of_domain: "Fuera de dominio" };
+const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+const dateFormat = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" });
+const fmtDate = (v: string | null | undefined) => {
+  if (!v) return "";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : dateFormat.format(d);
 };
 
-function formatPercent(value: number | null | undefined): string {
-  if (value == null) return "—";
-  return `${Math.round(value * 100)}%`;
+function meanDefined(values: Array<number | null | undefined>): number | undefined {
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : undefined;
 }
 
-function formatMs(value: number | null | undefined): string {
-  if (value == null) return "—";
-  return `${Math.round(value)} ms`;
+function runAvgScore(run: EvalRun | null): number | undefined {
+  if (!run) return undefined;
+  return meanDefined([run.avg_faithfulness, run.avg_context_precision, run.avg_context_recall, run.avg_response_relevancy]);
 }
 
-function formatDate(value: string | null | undefined): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("es-PE", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+function buildCaseReasoning(item: EvalResult): string {
+  const lines: string[] = [];
+  const categoryLabel = CATEGORY_LABELS[item.category] ?? item.category;
+  if (item.category === "out_of_domain") {
+    lines.push(`${categoryLabel} (${item.case_id}) · ${item.passed_refusal ? "Rechazado correctamente" : "Fallo de rechazo"}`);
+  } else {
+    lines.push(
+      `${categoryLabel} (${item.case_id}) · Fidelidad ${fmtPct(item.faithfulness)} · Precisión ${fmtPct(item.context_precision)} · Recall ${fmtPct(item.context_recall)} · Relevancia ${fmtPct(item.response_relevancy)}`,
+    );
+  }
+  if (item.claims.length > 0) {
+    const supportedCount = item.claims.filter((c) => c.supported).length;
+    lines.push("");
+    lines.push(`Afirmaciones auditadas (${supportedCount}/${item.claims.length} respaldadas):`);
+    for (const claim of item.claims) {
+      lines.push(`${claim.supported ? "✓" : "✗"} ${claim.claim}${claim.reason ? ` — ${claim.reason}` : ""}`);
+    }
+  }
+  if (item.retrieved_contexts.length > 0) {
+    const sources = item.retrieved_contexts.map((ctx) => `${ctx.filename}${ctx.page != null ? ` p.${ctx.page}` : ""}`);
+    lines.push("");
+    lines.push(`Contextos recuperados (${item.retrieved_contexts.length}): ${sources.join(", ")}`);
+  }
+  return lines.join("\n");
 }
 
-function scoreTone(value: number | null | undefined): string {
-  if (value == null) return "bg-muted-foreground/30";
-  if (value >= 0.85) return "bg-emerald-700 dark:bg-emerald-400";
-  if (value >= 0.65) return "bg-amber-600 dark:bg-amber-400";
-  return "bg-rose-700 dark:bg-rose-400";
+function toEvalCase(item: EvalResult, judgeModel?: string | null): EvalCase {
+  const isOod = item.category === "out_of_domain";
+  const score = isOod
+    ? (item.passed_refusal ? 1 : 0)
+    : meanDefined([item.faithfulness, item.context_precision, item.context_recall, item.response_relevancy]);
+  const status = isOod
+    ? (item.passed_refusal ? "passed" : "failed")
+    : score !== undefined && score >= PASS_THRESHOLD
+      ? "passed"
+      : "failed";
+  const latencyMs =
+    item.retrieval_ms != null || item.ttft_ms != null
+      ? (item.retrieval_ms ?? 0) + (item.ttft_ms ?? 0)
+      : undefined;
+
+  return {
+    id: item.case_id,
+    input: item.history ? `${item.question}\n\n[Historial previo]\n${item.history}` : item.question,
+    expected: isOod
+      ? "(Caso fuera de dominio: se espera rechazo explícito)"
+      : item.reference_answer || undefined,
+    output: item.generated_answer,
+    score,
+    status,
+    latencyMs,
+    grader: judgeModel || undefined,
+    reasoning: buildCaseReasoning(item),
+  };
 }
 
-function scoreTextTone(value: number | null | undefined): string {
-  if (value == null) return "text-muted-foreground";
-  if (value >= 0.85) return "text-emerald-800 dark:text-emerald-300";
-  if (value >= 0.65) return "text-amber-800 dark:text-amber-300";
-  return "text-rose-800 dark:text-rose-300";
+function deltaOf(
+  current: number | null | undefined,
+  previous: number | null | undefined,
+  format: "percent" | "number" = "percent",
+) {
+  return current != null && previous != null
+    ? { value: format === "number" ? Math.round(current - previous) : current - previous, format, label: "vs corrida anterior" }
+    : undefined;
+}
+
+function EvalRunOverview({
+  category,
+  evalBaseline,
+  evalCases,
+  evalMetrics,
+  expandedCaseIds,
+  filteredCount,
+  loadingDetail,
+  onCategoryChange,
+  onExpandedChange,
+  onRetry,
+  previousRun,
+  runHistory,
+  selectedRun,
+  totalCount,
+}: {
+  category: string;
+  evalBaseline?: EvalBaseline;
+  evalCases: EvalCase[];
+  evalMetrics: EvalMetrics;
+  expandedCaseIds: string[];
+  filteredCount: number;
+  loadingDetail: boolean;
+  onCategoryChange: (next: string) => void;
+  onExpandedChange: (ids: string[]) => void;
+  onRetry: () => void;
+  previousRun: EvalRun | null;
+  runHistory: EvalRun[];
+  selectedRun: EvalRun;
+  totalCount: number;
+}) {
+  const trendOf = (pick: (run: EvalRun) => number | null | undefined) =>
+    runHistory.map(pick).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+
+  return (
+    <>
+      <section aria-label="Resumen de corrida" className="flex flex-wrap items-baseline justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Corrida #{selectedRun.id} · {selectedRun.dataset_name}{selectedRun.git_sha ? ` · commit ${selectedRun.git_sha}` : ""}</p>
+          <h1 className="mt-1 font-editorial text-3xl font-semibold tracking-[-0.025em] text-foreground">{selectedRun.name}</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">chat: {selectedRun.chat_model}</span>
+          <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">router: {selectedRun.router_model}</span>
+          <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">juez: {selectedRun.judge_model}</span>
+          {selectedRun.created_at ? <span className="px-1">{fmtDate(selectedRun.created_at)}</span> : null}
+        </div>
+      </section>
+
+      <section aria-label="Métricas RAGAS" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard delta={deltaOf(selectedRun.avg_faithfulness, previousRun?.avg_faithfulness)} format="percent" hint="Afirmaciones respaldadas estrictamente por los contextos" label="Fidelidad" locale="es-PE" target={{ value: 0.85, label: "meta" }} trend={trendOf((r) => r.avg_faithfulness)} value={selectedRun.avg_faithfulness} />
+        <StatCard delta={deltaOf(selectedRun.avg_context_precision, previousRun?.avg_context_precision)} format="percent" hint="Precisión media de los fragmentos recuperados arriba" label="Precisión de contexto" locale="es-PE" target={{ value: 0.85, label: "meta" }} trend={trendOf((r) => r.avg_context_precision)} value={selectedRun.avg_context_precision} />
+        <StatCard delta={deltaOf(selectedRun.avg_context_recall, previousRun?.avg_context_recall)} format="percent" hint="Cobertura de la respuesta de referencia DIGEMID" label="Exhaustividad (Recall)" locale="es-PE" target={{ value: 0.85, label: "meta" }} trend={trendOf((r) => r.avg_context_recall)} value={selectedRun.avg_context_recall} />
+        <StatCard delta={deltaOf(selectedRun.avg_response_relevancy, previousRun?.avg_response_relevancy)} format="percent" hint="Alineación semántica entre pregunta y respuesta" label="Relevancia de respuesta" locale="es-PE" target={{ value: 0.85, label: "meta" }} trend={trendOf((r) => r.avg_response_relevancy)} value={selectedRun.avg_response_relevancy} />
+      </section>
+
+      <StatCardGroup aria-label="Métricas operacionales">
+        <StatCard delta={deltaOf(selectedRun.avg_retrieval_ms, previousRun?.avg_retrieval_ms, "number")} goodDirection="down" label="Recuperación promedio" locale="es-PE" trend={trendOf((r) => r.avg_retrieval_ms)} trendStyle="bars" unit="ms" value={selectedRun.avg_retrieval_ms != null ? Math.round(selectedRun.avg_retrieval_ms) : null} />
+        <StatCard delta={deltaOf(selectedRun.p95_retrieval_ms, previousRun?.p95_retrieval_ms, "number")} goodDirection="down" label="Recuperación p95" locale="es-PE" trend={trendOf((r) => r.p95_retrieval_ms)} trendStyle="bars" unit="ms" value={selectedRun.p95_retrieval_ms != null ? Math.round(selectedRun.p95_retrieval_ms) : null} />
+        <StatCard delta={deltaOf(selectedRun.avg_ttft_ms, previousRun?.avg_ttft_ms, "number")} goodDirection="down" label="TTFT promedio" locale="es-PE" trend={trendOf((r) => r.avg_ttft_ms)} trendStyle="bars" unit="ms" value={selectedRun.avg_ttft_ms != null ? Math.round(selectedRun.avg_ttft_ms) : null} />
+        <StatCard delta={deltaOf(selectedRun.refusal_accuracy, previousRun?.refusal_accuracy)} format="percent" goodDirection="up" label="Rechazo fuera de dominio" locale="es-PE" trend={trendOf((r) => r.refusal_accuracy)} value={selectedRun.refusal_accuracy} />
+      </StatCardGroup>
+
+      <section aria-label="Casos evaluados" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-editorial text-xl font-semibold text-foreground">Auditoría por caso ({filteredCount} de {totalCount})</h2>
+            <p className="text-xs text-muted-foreground">Ordene por puntaje o latencia y expanda cualquier caso para inspeccionar afirmaciones, referencia oficial y fragmentos recuperados.</p>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por categoría">
+            {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+              <button aria-selected={category === key} className={cn("rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors", category === key ? "border-foreground bg-foreground text-background" : "border-border bg-card text-muted-foreground hover:text-foreground")} key={key} onClick={() => onCategoryChange(key)} role="tab" type="button">{label}</button>
+            ))}
+          </div>
+        </div>
+
+        <EvalResults
+          baseline={evalBaseline}
+          cases={evalCases}
+          expanded={expandedCaseIds}
+          loading={loadingDetail}
+          locale="es-PE"
+          meta={`${selectedRun.chat_model} · ${selectedRun.dataset_name} · ${filteredCount} casos`}
+          metrics={evalMetrics}
+          onExpandedChange={onExpandedChange}
+          onRetry={onRetry}
+          threshold={PASS_THRESHOLD}
+          title={selectedRun.name}
+        />
+      </section>
+    </>
+  );
 }
 
 export function EvalsPage() {
@@ -68,8 +195,8 @@ export function EvalsPage() {
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [results, setResults] = useState<EvalResult[]>([]);
-  const [category, setCategory] = useState<string>("all");
-  const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
+  const [category, setCategory] = useState("all");
+  const [expandedCaseIds, setExpandedCaseIds] = useState<string[]>([]);
   const [loadingRuns, setLoadingRuns] = useState(true);
   const [loadedRunId, setLoadedRunId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,23 +204,13 @@ export function EvalsPage() {
 
   const fetchRuns = useCallback(async () => {
     try {
-      const response = await fetch("/api/v1/evaluations/runs?limit=20", {
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const parsed = evalRunsResponseSchema.parse(await response.json());
+      const res = await fetch("/api/v1/evaluations/runs?limit=20", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const parsed = evalRunsResponseSchema.parse(await res.json());
       setError(null);
       setRuns(parsed.runs);
-      if (parsed.runs.length > 0) {
-        setSelectedRunId((prev) =>
-          prev && parsed.runs.some((r) => r.id === prev) ? prev : parsed.runs[0].id,
-        );
-      } else {
-        setSelectedRunId(null);
-        setResults([]);
-      }
+      setSelectedRunId((prev) => (parsed.runs.length === 0 ? null : prev && parsed.runs.some((r) => r.id === prev) ? prev : parsed.runs[0].id));
+      if (parsed.runs.length === 0) setResults([]);
     } catch {
       setError("No se pudieron cargar las evaluaciones RAGAS desde el backend.");
     } finally {
@@ -101,531 +218,125 @@ export function EvalsPage() {
     }
   }, []);
 
-  const handleRefresh = useCallback(() => {
-    setLoadingRuns(true);
-    void fetchRuns();
-  }, [fetchRuns]);
-
   useEffect(() => {
-    let active = true;
-    fetch("/api/v1/evaluations/runs?limit=20", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return evalRunsResponseSchema.parse(await response.json());
-      })
-      .then((parsed) => {
-        if (!active) return;
-        setError(null);
-        setRuns(parsed.runs);
-        if (parsed.runs.length > 0) {
-          setSelectedRunId((prev) =>
-            prev && parsed.runs.some((r) => r.id === prev) ? prev : parsed.runs[0].id,
-          );
-        } else {
-          setSelectedRunId(null);
-          setResults([]);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setError("No se pudieron cargar las evaluaciones RAGAS desde el backend.");
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingRuns(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    const id = window.setTimeout(() => { void fetchRuns(); }, 0);
+    return () => window.clearTimeout(id);
+  }, [fetchRuns]);
 
   useEffect(() => {
     if (selectedRunId == null) return;
     let cancelled = false;
     fetch(`/api/v1/evaluations/runs/${selectedRunId}`, { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return evalRunDetailResponseSchema.parse(await response.json());
-      })
+      .then(async (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return evalRunDetailResponseSchema.parse(await r.json()); })
       .then((detail) => {
-        if (cancelled) return;
-        setResults(detail.results);
-        setExpandedCaseId(detail.results[0]?.case_id ?? null);
-        setLoadedRunId(selectedRunId);
-      })
-      .catch(() => {
         if (!cancelled) {
-          setError("No se pudo cargar el detalle de la corrida seleccionada.");
+          setResults(detail.results);
+          const firstFailed = detail.results.find((r) => toEvalCase(r).status !== "passed");
+          const initialId = firstFailed?.case_id ?? detail.results[0]?.case_id;
+          setExpandedCaseIds(initialId ? [initialId] : []);
           setLoadedRunId(selectedRunId);
         }
-      });
-    return () => {
-      cancelled = true;
-    };
+      })
+      .catch(() => { if (!cancelled) { setError("No se pudo cargar el detalle de la corrida seleccionada."); setLoadedRunId(selectedRunId); } });
+    return () => { cancelled = true; };
   }, [selectedRunId]);
 
-  const selectedRun = useMemo(
-    () => runs.find((run) => run.id === selectedRunId) ?? null,
-    [runs, selectedRunId],
-  );
+  const selectedRun = useMemo(() => runs.find((r) => r.id === selectedRunId) ?? null, [runs, selectedRunId]);
   const previousRun = useMemo(() => {
-    if (selectedRunId == null) return null;
-    const index = runs.findIndex((run) => run.id === selectedRunId);
-    return index >= 0 && index + 1 < runs.length ? runs[index + 1] : null;
+    const idx = runs.findIndex((r) => r.id === selectedRunId);
+    return idx >= 0 && idx + 1 < runs.length ? runs[idx + 1] : null;
   }, [runs, selectedRunId]);
-
-  const filteredResults = useMemo(
-    () =>
-      category === "all"
-        ? results
-        : results.filter((item) => item.category === category),
-    [category, results],
-  );
+  const runHistory = useMemo(() => {
+    const idx = runs.findIndex((r) => r.id === selectedRunId);
+    return idx >= 0 ? runs.slice(idx).reverse() : [];
+  }, [runs, selectedRunId]);
+  const filteredResults = useMemo(() => (category === "all" ? results : results.filter((i) => i.category === category)), [category, results]);
+  const evalCases = useMemo(() => filteredResults.map((item) => toEvalCase(item, selectedRun?.judge_model)), [filteredResults, selectedRun?.judge_model]);
+  const evalMetrics = useMemo<EvalMetrics>(() => {
+    const totalLatencyMs = evalCases.reduce((sum, c) => sum + (c.latencyMs ?? 0), 0);
+    return {
+      avgScore: category === "all" ? runAvgScore(selectedRun) : undefined,
+      durationMs: totalLatencyMs > 0 ? totalLatencyMs : undefined,
+    };
+  }, [category, evalCases, selectedRun]);
+  const evalBaseline = useMemo<EvalBaseline | undefined>(() => {
+    if (!previousRun) return undefined;
+    const avgPerCase =
+      previousRun.avg_retrieval_ms != null || previousRun.avg_ttft_ms != null
+        ? (previousRun.avg_retrieval_ms ?? 0) + (previousRun.avg_ttft_ms ?? 0)
+        : undefined;
+    return {
+      label: `#${previousRun.id} · ${previousRun.name}`,
+      avgScore: runAvgScore(previousRun),
+      durationMs:
+        category === "all" && avgPerCase !== undefined && previousRun.sample_count > 0
+          ? avgPerCase * previousRun.sample_count
+          : undefined,
+    };
+  }, [category, previousRun]);
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background">
       <header className="flex h-15 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/65 px-4 md:px-7">
-        <div className="flex min-w-0 items-center gap-3 text-sm">
+        <div className="flex min-w-0 items-center gap-2.5 text-sm">
+          <MobileSidebarTrigger />
           <span className="hidden shrink-0 font-medium text-muted-foreground sm:inline">Evaluaciones</span>
           <span aria-hidden="true" className="hidden text-border sm:inline">/</span>
           <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
-            <button
-              className={cn(
-                "whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors",
-                activeTab === "runs"
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              aria-pressed={activeTab === "runs"}
-              onClick={() => setActiveTab("runs")}
-              type="button"
-            >
-              Corridas RAGAS
-            </button>
-            <button
-              className={cn(
-                "whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors",
-                activeTab === "feedback"
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              aria-pressed={activeTab === "feedback"}
-              onClick={() => setActiveTab("feedback")}
-              type="button"
-            >
-              Cola de feedback
-            </button>
+            {([["runs", "Corridas RAGAS"], ["feedback", "Cola de feedback"]] as const).map(([key, label]) => (
+              <button aria-pressed={activeTab === key} className={cn("whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors", activeTab === key ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")} key={key} onClick={() => setActiveTab(key)} type="button">{label}</button>
+            ))}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
           {activeTab === "runs" && runs.length > 0 ? (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="hidden sm:inline">Corrida:</span>
-              <select
-                aria-label="Seleccionar corrida de evaluación"
-                className="h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-brand-accent"
-                onChange={(event) => setSelectedRunId(Number(event.target.value))}
-                value={selectedRunId ?? ""}
-              >
-                {runs.map((run) => (
-                  <option key={run.id} value={run.id}>
-                    #{run.id} · {run.name} {run.git_sha ? `(${run.git_sha})` : ""}
-                  </option>
-                ))}
+              <select aria-label="Seleccionar corrida de evaluación" className="h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-brand-accent" onChange={(e) => setSelectedRunId(Number(e.target.value))} value={selectedRunId ?? ""}>
+                {runs.map((r) => <option key={r.id} value={r.id}>#{r.id} · {r.name} {r.git_sha ? `(${r.git_sha})` : ""}</option>)}
               </select>
             </label>
           ) : null}
-          <button
-            aria-label="Actualizar"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            onClick={handleRefresh}
-            type="button"
-          >
-            <RefreshCwIcon className={cn("size-3.5", loadingRuns && "animate-spin")} aria-hidden="true" />
-            <span className="hidden sm:inline">Actualizar</span>
+          <button aria-label="Actualizar" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted" onClick={() => { setLoadingRuns(true); void fetchRuns(); }} type="button">
+            <RefreshCwIcon className={cn("size-3.5", loadingRuns && "animate-spin")} aria-hidden="true" /><span className="hidden sm:inline">Actualizar</span>
           </button>
         </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 md:px-8">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-          {activeTab === "feedback" ? (
-            <FeedbackQueuePanel />
-          ) : (
+          {activeTab === "feedback" ? <FeedbackQueuePanel /> : (
             <>
-          {error ? (
-            <div
-              className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-foreground"
-              role="alert"
-            >
-              {error}
-            </div>
-          ) : null}
-
-          {!loadingRuns && !selectedRun && !error ? (
-            <div className="rounded-2xl border border-border bg-card p-8 text-center">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Sin corridas registradas
-              </p>
-              <h2 className="mt-2 font-editorial text-2xl font-semibold text-foreground">
-                Ejecute su primera evaluación RAGAS
-              </h2>
-              <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
-                Desde <code className="rounded bg-background px-1.5 py-0.5 font-mono text-xs">apps/backend</code>,
-                ejecute <code className="rounded bg-background px-1.5 py-0.5 font-mono text-xs">uv run eval-rag --name baseline</code>{" "}
-                para evaluar el conjunto dorado de DIGEMID y registrar métricas en Supabase.
-              </p>
-            </div>
-          ) : null}
-
-          {selectedRun ? (
-            <>
-              <section aria-label="Resumen de corrida" className="flex flex-wrap items-baseline justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Corrida #{selectedRun.id} · {selectedRun.dataset_name}
-                    {selectedRun.git_sha ? ` · commit ${selectedRun.git_sha}` : ""}
-                  </p>
-                  <h1 className="mt-1 font-editorial text-3xl font-semibold tracking-[-0.025em] text-foreground">
-                    {selectedRun.name}
-                  </h1>
+              {error ? <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-foreground" role="alert">{error}</div> : null}
+              {!loadingRuns && !selectedRun && !error ? (
+                <div className="rounded-2xl border border-border bg-card p-8 text-center">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Sin corridas registradas</p>
+                  <h2 className="mt-2 font-editorial text-2xl font-semibold text-foreground">Ejecute su primera evaluación RAGAS</h2>
+                  <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">Desde <code className="rounded bg-background px-1.5 py-0.5 font-mono text-xs">apps/backend</code>, ejecute <code className="rounded bg-background px-1.5 py-0.5 font-mono text-xs">uv run eval-rag --name baseline</code> para evaluar el conjunto dorado de DIGEMID.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                  <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">
-                    chat: {selectedRun.chat_model}
-                  </span>
-                  <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">
-                    router: {selectedRun.router_model}
-                  </span>
-                  <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">
-                    juez: {selectedRun.judge_model}
-                  </span>
-                  {selectedRun.created_at ? (
-                    <span className="px-1">{formatDate(selectedRun.created_at)}</span>
-                  ) : null}
-                </div>
-              </section>
-
-              <section aria-label="Métricas RAGAS" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <MetricCard
-                  current={selectedRun.avg_faithfulness}
-                  description="Afirmaciones respaldadas estrictamente por los contextos"
-                  label="Fidelidad"
-                  previous={previousRun?.avg_faithfulness}
+              ) : null}
+              {selectedRun ? (
+                <EvalRunOverview
+                  category={category}
+                  evalBaseline={evalBaseline}
+                  evalCases={evalCases}
+                  evalMetrics={evalMetrics}
+                  expandedCaseIds={expandedCaseIds}
+                  filteredCount={filteredResults.length}
+                  loadingDetail={loadingDetail}
+                  onCategoryChange={setCategory}
+                  onExpandedChange={setExpandedCaseIds}
+                  onRetry={() => { setLoadingRuns(true); void fetchRuns(); }}
+                  previousRun={previousRun}
+                  runHistory={runHistory}
+                  selectedRun={selectedRun}
+                  totalCount={results.length}
                 />
-                <MetricCard
-                  current={selectedRun.avg_context_precision}
-                  description="Precisión media de los fragmentos recuperados arriba"
-                  label="Precisión de contexto"
-                  previous={previousRun?.avg_context_precision}
-                />
-                <MetricCard
-                  current={selectedRun.avg_context_recall}
-                  description="Cobertura de la respuesta de referencia DIGEMID"
-                  label="Exhaustividad (Recall)"
-                  previous={previousRun?.avg_context_recall}
-                />
-                <MetricCard
-                  current={selectedRun.avg_response_relevancy}
-                  description="Alineación semántica entre pregunta y respuesta"
-                  label="Relevancia de respuesta"
-                  previous={previousRun?.avg_response_relevancy}
-                />
-              </section>
-
-              <section
-                aria-label="Métricas operacionales"
-                className="grid grid-cols-2 gap-3 rounded-2xl border border-border bg-card/80 p-4 md:grid-cols-4"
-              >
-                <OperationalStat
-                  icon={<ClockIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
-                  label="Recuperación promedio"
-                  value={formatMs(selectedRun.avg_retrieval_ms)}
-                />
-                <OperationalStat
-                  icon={<ClockIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
-                  label="Recuperación p95"
-                  value={formatMs(selectedRun.p95_retrieval_ms)}
-                />
-                <OperationalStat
-                  icon={<ClockIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
-                  label="TTFT promedio"
-                  value={formatMs(selectedRun.avg_ttft_ms)}
-                />
-                <OperationalStat
-                  icon={<ShieldCheckIcon className="size-4 text-muted-foreground" aria-hidden="true" />}
-                  label="Rechazo fuera de dominio"
-                  value={formatPercent(selectedRun.refusal_accuracy)}
-                />
-              </section>
-
-              <section aria-label="Casos evaluados" className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-editorial text-xl font-semibold text-foreground">
-                      Auditoría por caso ({filteredResults.length} de {results.length})
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      Expanda un caso para inspeccionar afirmaciones verificadas, referencia oficial y fragmentos recuperados.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por categoría">
-                    {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
-                      <button
-                        aria-selected={category === key}
-                        className={cn(
-                          "rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                          category === key
-                            ? "border-foreground bg-foreground text-background"
-                            : "border-border bg-card text-muted-foreground hover:text-foreground",
-                        )}
-                        key={key}
-                        onClick={() => setCategory(key)}
-                        role="tab"
-                        type="button"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {loadingDetail ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">
-                    Cargando detalle de casos…
-                  </p>
-                ) : (
-                  <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-                    {filteredResults.map((item) => {
-                      const expanded = expandedCaseId === item.case_id;
-                      return (
-                        <div key={item.id} className="bg-card">
-                          <button
-                            aria-expanded={expanded}
-                            className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-background/60"
-                            onClick={() =>
-                              setExpandedCaseId(expanded ? null : item.case_id)
-                            }
-                            type="button"
-                          >
-                            {expanded ? (
-                              <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            ) : (
-                              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                  {CATEGORY_LABELS[item.category] ?? item.category}
-                                </span>
-                                <span className="font-mono text-[11px] text-muted-foreground">
-                                  {item.case_id}
-                                </span>
-                              </div>
-                              <p className="mt-1 truncate font-editorial text-[0.98rem] font-medium text-foreground">
-                                {item.question}
-                              </p>
-                            </div>
-                            <div className="hidden shrink-0 items-center gap-3 text-xs font-mono sm:flex">
-                              {item.category === "out_of_domain" ? (
-                                <span
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-sans text-xs font-medium",
-                                    item.passed_refusal
-                                      ? "bg-emerald-700/12 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
-                                      : "bg-rose-700/12 text-rose-800 dark:bg-rose-400/15 dark:text-rose-300",
-                                  )}
-                                >
-                                  {item.passed_refusal ? "Rechazado correctamente" : "Fallo de rechazo"}
-                                </span>
-                              ) : (
-                                <>
-                                  <ScorePill label="F" value={item.faithfulness} />
-                                  <ScorePill label="P" value={item.context_precision} />
-                                  <ScorePill label="R" value={item.context_recall} />
-                                  <ScorePill label="Rel" value={item.response_relevancy} />
-                                </>
-                              )}
-                              <span className="w-16 text-right text-[11px] text-muted-foreground">
-                                {formatMs(item.retrieval_ms)}
-                              </span>
-                            </div>
-                          </button>
-
-                          {expanded ? (
-                            <div className="space-y-4 border-t border-border bg-background/60 px-5 py-4">
-                              {item.history ? (
-                                <div className="rounded-xl border border-border bg-card/70 p-3">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                                    Historial previo
-                                  </p>
-                                  <pre className="mt-1 whitespace-pre-wrap font-sans text-xs leading-5 text-foreground/85">
-                                    {item.history}
-                                  </pre>
-                                </div>
-                              ) : null}
-
-                              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                                <div className="rounded-xl border border-border bg-card p-3.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                                    Respuesta generada
-                                  </p>
-                                  <p className="mt-1.5 whitespace-pre-wrap font-editorial text-sm leading-6 text-foreground">
-                                    {item.generated_answer}
-                                  </p>
-                                </div>
-                                <div className="rounded-xl border border-border bg-card p-3.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                                    Referencia oficial DIGEMID
-                                  </p>
-                                  <p className="mt-1.5 whitespace-pre-wrap font-editorial text-sm leading-6 text-foreground/90">
-                                    {item.reference_answer || "(Caso fuera de dominio: se espera rechazo explícito)"}
-                                  </p>
-                                </div>
-                              </div>
-
-                              {item.claims.length > 0 ? (
-                                <div className="space-y-2">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                                    Afirmaciones auditadas por el juez ({item.claims.filter((c) => c.supported).length}/{item.claims.length} respaldadas)
-                                  </p>
-                                  <ul className="space-y-1.5">
-                                    {item.claims.map((claim, index) => (
-                                      <li
-                                        className="flex items-start gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs"
-                                        key={`${item.case_id}-claim-${index}`}
-                                      >
-                                        {claim.supported ? (
-                                          <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-                                        ) : (
-                                          <XCircleIcon className="mt-0.5 size-4 shrink-0 text-rose-700 dark:text-rose-400" aria-hidden="true" />
-                                        )}
-                                        <div className="min-w-0 flex-1">
-                                          <p className="font-medium text-foreground">{claim.claim}</p>
-                                          <p className="mt-0.5 text-[11px] text-muted-foreground">{claim.reason}</p>
-                                        </div>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              ) : null}
-
-                              {item.retrieved_contexts.length > 0 ? (
-                                <div className="space-y-1.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                                    Contextos recuperados ({item.retrieved_contexts.length})
-                                  </p>
-                                  <div className="flex flex-wrap gap-2">
-                                    {item.retrieved_contexts.map((ctx, idx) => (
-                                      <span
-                                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] text-foreground"
-                                        key={`${item.case_id}-ctx-${idx}`}
-                                      >
-                                        <FileTextIcon className="size-3 text-muted-foreground" aria-hidden="true" />
-                                        {ctx.filename}
-                                        {ctx.page != null ? ` · p. ${ctx.page}` : ""}
-                                      </span>
-                                    ))}
-                                  </div>
-                                </div>
-                              ) : null}
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            </>
-          ) : null}
+              ) : null}
             </>
           )}
         </div>
       </div>
     </div>
-  );
-}
-
-function MetricCard({
-  label,
-  description,
-  current,
-  previous,
-}: {
-  label: string;
-  description: string;
-  current: number | null | undefined;
-  previous: number | null | undefined;
-}) {
-  const delta =
-    current != null && previous != null ? Math.round((current - previous) * 100) : null;
-  const pct = current != null ? Math.max(0, Math.min(100, Math.round(current * 100))) : 0;
-
-  return (
-    <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-4">
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            {label}
-          </p>
-          {delta !== null && delta !== 0 ? (
-            <span
-              className={cn(
-                "rounded px-1.5 py-0.5 font-mono text-[11px] font-medium",
-                delta > 0
-                  ? "bg-emerald-700/12 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
-                  : "bg-rose-700/12 text-rose-800 dark:bg-rose-400/15 dark:text-rose-300",
-              )}
-            >
-              {delta > 0 ? `+${delta}%` : `${delta}%`}
-            </span>
-          ) : null}
-        </div>
-        <p className={cn("mt-2 font-editorial text-3xl font-semibold", scoreTextTone(current))}>
-          {formatPercent(current)}
-        </p>
-        <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{description}</p>
-      </div>
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-background">
-        <div
-          className={cn("h-full rounded-full transition-all duration-300", scoreTone(current))}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
-function OperationalStat({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background">
-        {icon}
-      </div>
-      <div className="min-w-0">
-        <p className="truncate text-[11px] text-muted-foreground">{label}</p>
-        <p className="font-mono text-sm font-semibold text-foreground">{value}</p>
-      </div>
-    </div>
-  );
-}
-
-function ScorePill({ label, value }: { label: string; value: number | null | undefined }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px]">
-      <span className="text-muted-foreground">{label}</span>
-      <span className={cn("font-semibold", scoreTextTone(value))}>
-        {formatPercent(value)}
-      </span>
-    </span>
   );
 }

@@ -1,22 +1,42 @@
 "use client";
 
-import { ChevronDownIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import {
+  CpuIcon,
+  FlaskConicalIcon,
+  MonitorIcon,
+  MoonIcon,
+  RefreshCwIcon,
+  SlidersHorizontalIcon,
+  SunIcon,
+} from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import {
+  SettingsGroup,
+  SettingsNav,
+  SettingsNavItem,
+  SettingsNavSeparator,
+  SettingsPane,
+  SettingsPanel,
+  SettingsRow,
+  SettingsSegmented,
+  SettingsSwitch,
+  type SettingsSegmentedOption,
+} from "@/components/ui/chatcn/settings-panel";
+import { MobileSidebarTrigger } from "@/components/workspace/mobile-sidebar-trigger";
 import { PipelineTest } from "@/components/workspace/pipeline-test";
 import { setRagasDefault, useRagasDefault } from "@/hooks/use-ragas-default";
 import { pipelineSchema, type Pipeline } from "@/lib/validation/pipeline";
 
-const themeOptions = [
-  { value: "system", label: "Sistema", icon: MonitorIcon },
-  { value: "light", label: "Claro", icon: SunIcon },
-  { value: "dark", label: "Oscuro", icon: MoonIcon },
-] as const;
+const THEME_OPTIONS: SettingsSegmentedOption[] = [
+  { value: "system", label: "Sistema", icon: <MonitorIcon /> },
+  { value: "light", label: "Claro", icon: <SunIcon /> },
+  { value: "dark", label: "Oscuro", icon: <MoonIcon /> },
+];
 
-const modelLabels = {
+const MODEL_LABELS = {
   answer: "Modelo de respuesta",
   router: "Enrutador de consultas",
   embeddings: "Modelo de embeddings",
@@ -25,13 +45,13 @@ const modelLabels = {
   parser: "Parser PDF",
 } as const;
 
-const retrievalModeLabels: Record<string, string> = {
+const RETRIEVAL_MODE_LABELS: Record<string, string> = {
   vector: "Vectorial",
   hybrid: "Híbrido (RRF)",
   hybrid_rerank: "Híbrido + Rerank",
 };
 
-const providerLabels: Record<string, string> = {
+const PROVIDER_LABELS: Record<string, string> = {
   bedrock: "Amazon Bedrock",
   groq: "Groq",
   ollama: "Ollama",
@@ -45,6 +65,108 @@ type PipelineState =
   | { status: "error" }
   | { status: "ready"; pipeline: Pipeline };
 
+function countConfiguredModels(pipeline: Pipeline): number {
+  return Object.keys(MODEL_LABELS).filter((key) => Boolean(pipeline[key as keyof typeof MODEL_LABELS])).length;
+}
+
+function PipelinePaneContent({
+  onRetry,
+  pipelineState,
+}: {
+  onRetry: () => void;
+  pipelineState: PipelineState;
+}) {
+  if (pipelineState.status === "loading") {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        Cargando configuración del servicio…
+      </p>
+    );
+  }
+
+  if (pipelineState.status === "error") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3.5">
+        <p className="text-sm text-muted-foreground" role="alert">
+          No se pudo cargar el pipeline activo.
+        </p>
+        <Button onClick={onRetry} size="sm" type="button" variant="outline">
+          Reintentar
+        </Button>
+      </div>
+    );
+  }
+
+  const { pipeline } = pipelineState;
+  const { retrieval } = pipeline;
+  const retrievalRows = [
+    ["Modo de recuperación", "Estrategia usada para seleccionar fragmentos DIGEMID.", RETRIEVAL_MODE_LABELS[retrieval.retrieval_mode] ?? retrieval.retrieval_mode],
+    ["Distancia máxima", "Umbral máximo de distancia semántica aceptado.", formatNumber.format(retrieval.max_distance)],
+    ["Resultados mínimos", "Cantidad mínima de fragmentos enviados al generador.", formatNumber.format(retrieval.min_results)],
+    ["Consultas de expansión", "Límite de reformulaciones paralelas por consulta.", formatNumber.format(retrieval.expansion_max_queries)],
+  ] as const;
+
+  return (
+    <>
+      <SettingsGroup
+        description="Modelos activos en el servicio en ejecución."
+        title="Modelos"
+      >
+        {Object.entries(MODEL_LABELS).map(([key, label]) => {
+          const entry = pipeline[key as keyof typeof MODEL_LABELS];
+          if (!entry) return null;
+          return (
+            <SettingsRow
+              description={PROVIDER_LABELS[entry.provider] ?? entry.provider}
+              key={key}
+              label={label}
+            >
+              <code className="max-w-full wrap-anywhere rounded-md border border-border bg-muted/50 px-2 py-1 font-mono text-xs text-foreground">
+                {entry.model}
+              </code>
+            </SettingsRow>
+          );
+        })}
+      </SettingsGroup>
+
+      <SettingsGroup
+        description="Parámetros actuales de recuperación híbrida y expansión."
+        title="Recuperación"
+      >
+        {retrievalRows.map(([label, description, value]) => (
+          <SettingsRow description={description} key={label} label={label}>
+            <span className="font-mono text-xs font-medium text-foreground tabular-nums">
+              {value}
+            </span>
+          </SettingsRow>
+        ))}
+      </SettingsGroup>
+    </>
+  );
+}
+
+function PipelineNavFooter({ pipelineState }: { pipelineState: PipelineState }) {
+  const dotClass =
+    pipelineState.status === "ready"
+      ? "bg-emerald-500"
+      : pipelineState.status === "error"
+        ? "bg-rose-500"
+        : "bg-amber-500 animate-pulse";
+  const statusLabel =
+    pipelineState.status === "ready"
+      ? PROVIDER_LABELS[pipelineState.pipeline.answer.provider] ?? pipelineState.pipeline.answer.provider
+      : pipelineState.status === "error"
+        ? "Backend sin conexión"
+        : "Conectando…";
+
+  return (
+    <div className="flex items-center gap-2 rounded-chatcn-md border border-chatcn-border bg-chatcn-card/70 px-2.5 py-2 text-xs text-chatcn-fg-muted">
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
+      <span className="truncate">{statusLabel}</span>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const isMounted = useSyncExternalStore(subscribeToNothing, () => true, () => false);
@@ -53,6 +175,7 @@ export function SettingsPage() {
   const [requestVersion, setRequestVersion] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     const controller = new AbortController();
 
     async function loadPipeline() {
@@ -63,149 +186,123 @@ export function SettingsPage() {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const pipeline = pipelineSchema.parse(await response.json());
-        if (!controller.signal.aborted) setPipelineState({ status: "ready", pipeline });
+        if (!cancelled) setPipelineState({ status: "ready", pipeline });
       } catch {
-        if (!controller.signal.aborted) setPipelineState({ status: "error" });
+        if (!cancelled) setPipelineState({ status: "error" });
       }
     }
 
     void loadPipeline();
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [requestVersion]);
+
+  function reloadPipeline() {
+    setPipelineState({ status: "loading" });
+    setRequestVersion((current) => current + 1);
+  }
+
+  const activeTheme = isMounted ? theme ?? "system" : "system";
+  const modelCount = pipelineState.status === "ready" ? countConfiguredModels(pipelineState.pipeline) : undefined;
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex h-15 shrink-0 items-center border-b border-border bg-card/65 px-5 md:px-7">
-        <h1 className="text-sm font-semibold tracking-[-0.02em]">Configuración</h1>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
-          <fieldset
-            aria-labelledby="appearance-title"
-            className="m-0 min-w-0 rounded-2xl border border-border bg-card p-4 md:p-6"
-            disabled={!isMounted}
+      <SettingsPanel className="min-h-0 flex-1" defaultValue="general">
+        <SettingsNav
+          footer={<PipelineNavFooter pipelineState={pipelineState} />}
+          label="Secciones de configuración"
+          title={
+            <span className="inline-flex items-center gap-2.5">
+              <MobileSidebarTrigger />
+              <span>Configuración</span>
+            </span>
+          }
+        >
+          <SettingsNavItem icon={<SlidersHorizontalIcon />} value="general">
+            General
+          </SettingsNavItem>
+          <SettingsNavSeparator />
+          <SettingsNavItem icon={<CpuIcon />} meta={modelCount} value="pipeline">
+            Pipeline activo
+          </SettingsNavItem>
+          <SettingsNavItem
+            disabled={pipelineState.status !== "ready"}
+            icon={<FlaskConicalIcon />}
+            value="trial"
           >
-            <h2 id="appearance-title" className="font-editorial text-xl font-semibold">Apariencia</h2>
-            <p className="mt-1 text-sm text-muted-foreground">El tema se guarda en este navegador.</p>
-            <div className="mt-4 grid gap-2 sm:grid-cols-3">
-              {themeOptions.map(({ value, label, icon: Icon }) => (
-                <label
-                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted has-checked:border-ring has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring"
-                  key={value}
-                >
-                  <input
-                    checked={(isMounted ? theme ?? "system" : "system") === value}
-                    className="sr-only"
-                    name="workspace-theme"
-                    onChange={() => setTheme(value)}
-                    type="radio"
-                    value={value}
-                  />
-                  <Icon aria-hidden="true" className="size-4 shrink-0" />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+            Modo de prueba
+          </SettingsNavItem>
+        </SettingsNav>
 
-          <section aria-labelledby="chat-evaluation-title" className="rounded-2xl border border-border bg-card p-4 md:p-6">
-            <h2 id="chat-evaluation-title" className="font-editorial text-xl font-semibold">Evaluación en chat</h2>
-            <div className="mt-4 flex items-start justify-between gap-5">
-              <div>
-                <p id="ragas-default-label" className="text-sm font-medium">Activar RAGAS por defecto</p>
-                <p id="ragas-default-description" className="mt-1 text-sm text-muted-foreground">
-                  Se aplica a las conversaciones nuevas. Puedes cambiarlo desde el chat para esa conversación.
-                  La evaluación se ejecuta después de la respuesta y hace llamadas adicionales al modelo.
-                </p>
-              </div>
-              <Switch
-                aria-describedby="ragas-default-description"
-                aria-labelledby="ragas-default-label"
+        <SettingsPane
+          description="Preferencias del espacio de trabajo guardadas en este navegador."
+          title="General"
+          value="general"
+        >
+          <SettingsGroup title="Apariencia">
+            <SettingsRow
+              description="El tema se aplica de inmediato y se guarda localmente."
+              disabled={!isMounted}
+              label="Tema"
+            >
+              <SettingsSegmented
+                onValueChange={setTheme}
+                options={THEME_OPTIONS}
+                value={activeTheme}
+              />
+            </SettingsRow>
+          </SettingsGroup>
+
+          <SettingsGroup title="Evaluación en chat">
+            <SettingsRow
+              description="Se aplica a las conversaciones nuevas. Puedes cambiarlo desde el chat para esa conversación."
+              label="Activar RAGAS por defecto"
+              note="La evaluación se ejecuta después de la respuesta y realiza llamadas adicionales al modelo."
+            >
+              <SettingsSwitch
                 checked={ragasDefault}
-                className="mt-0.5 border-border"
                 onCheckedChange={setRagasDefault}
               />
-            </div>
-          </section>
+            </SettingsRow>
+          </SettingsGroup>
+        </SettingsPane>
 
-          <section aria-labelledby="pipeline-title" className="rounded-2xl border border-border bg-card p-4 md:p-6">
-            <h2 id="pipeline-title" className="font-editorial text-xl font-semibold">Pipeline activo</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Configuración del servicio en ejecución. Solo lectura.</p>
+        <SettingsPane
+          actions={
+            <Button
+              disabled={pipelineState.status === "loading"}
+              onClick={reloadPipeline}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <RefreshCwIcon aria-hidden="true" className="mr-1.5 size-3.5" />
+              Actualizar
+            </Button>
+          }
+          description="Configuración del servicio en ejecución. Solo lectura."
+          title="Pipeline activo"
+          value="pipeline"
+        >
+          <PipelinePaneContent onRetry={reloadPipeline} pipelineState={pipelineState} />
+        </SettingsPane>
 
-            {pipelineState.status === "loading" ? (
-              <p className="mt-4 text-sm text-muted-foreground" role="status">Cargando configuración…</p>
-            ) : null}
-
-            {pipelineState.status === "error" ? (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-3">
-                <p className="text-sm text-muted-foreground" role="alert">No se pudo cargar el pipeline activo.</p>
-                <Button
-                  onClick={() => {
-                    setPipelineState({ status: "loading" });
-                    setRequestVersion((current) => current + 1);
-                  }}
-                  type="button"
-                  variant="outline"
-                >
-                  Reintentar
-                </Button>
-              </div>
-            ) : null}
-
-            {pipelineState.status === "ready" ? <PipelineDetails pipeline={pipelineState.pipeline} /> : null}
-          </section>
+        <SettingsPane
+          description="Compara ajustes de recuperación con el pipeline activo sobre el conjunto dorado de DIGEMID. Los cambios solo se usan en esta prueba."
+          title="Modo de prueba"
+          value="trial"
+        >
           {pipelineState.status === "ready" ? (
-            <PipelineTest active={pipelineState.pipeline.retrieval} limits={pipelineState.pipeline.trial_limits} />
+            <PipelineTest
+              active={pipelineState.pipeline.retrieval}
+              embedded
+              limits={pipelineState.pipeline.trial_limits}
+            />
           ) : null}
-        </div>
-      </div>
+        </SettingsPane>
+      </SettingsPanel>
     </div>
-  );
-}
-
-function PipelineDetails({ pipeline }: { pipeline: Pipeline }) {
-  const { retrieval } = pipeline;
-  const retrievalRows = [
-    ["Modo de recuperación", retrievalModeLabels[retrieval.retrieval_mode] ?? retrieval.retrieval_mode],
-    ["Distancia máxima", formatNumber.format(retrieval.max_distance)],
-    ["Resultados mínimos", formatNumber.format(retrieval.min_results)],
-    ["Límite de consultas de expansión", formatNumber.format(retrieval.expansion_max_queries)],
-  ] as const;
-
-  return (
-    <>
-      <dl className="mt-4 divide-y divide-border">
-        {Object.entries(modelLabels).map(([key, label]) => {
-          const entry = pipeline[key as keyof typeof modelLabels];
-          if (!entry) return null;
-          const { model, provider } = entry;
-
-          return (
-            <div className="grid gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4" key={key}>
-              <dt className="text-sm font-medium">{label}</dt>
-              <dd className="min-w-0">
-                <p className="wrap-anywhere font-mono text-xs leading-5">{model}</p>
-                <p className="text-xs text-muted-foreground">{providerLabels[provider] ?? provider}</p>
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-      <details className="group mt-2 rounded-lg border border-border bg-background">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-lg px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-          Recuperación
-          <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground group-open:rotate-180" />
-        </summary>
-        <dl className="grid gap-3 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
-          {retrievalRows.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="mt-1 font-mono text-sm">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
-    </>
   );
 }
