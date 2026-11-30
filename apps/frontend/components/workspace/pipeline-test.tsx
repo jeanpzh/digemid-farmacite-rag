@@ -50,20 +50,23 @@ type TrialState =
 
 export function PipelineTest({
   active,
+  embedded = false,
   limits,
 }: {
   active: PipelineRetrieval;
+  embedded?: boolean;
   limits: PipelineRetrieval;
 }) {
   const [state, setState] = useState<TrialState>({ status: "idle" });
+  const [isRunning, setIsRunning] = useState(false);
+  const isRunningRef = useRef(false);
   const currentRun = useRef<AbortController | null>(null);
-  const running = state.status === "running";
 
   useEffect(() => () => currentRun.current?.abort(), []);
 
   async function runTest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (currentRun.current) return;
+    if (isRunningRef.current || isRunning) return;
 
     const data = new FormData(event.currentTarget);
     const candidate = {
@@ -73,7 +76,9 @@ export function PipelineTest({
       expansion_max_queries: Number(data.get("expansion_max_queries")),
     };
     const controller = new AbortController();
+    isRunningRef.current = true;
     currentRun.current = controller;
+    setIsRunning(true);
     setState({ status: "running", completed: 0, total: 0 });
 
     try {
@@ -121,35 +126,43 @@ export function PipelineTest({
       }
     } finally {
       if (currentRun.current === controller) currentRun.current = null;
+      isRunningRef.current = false;
+      setIsRunning(false);
     }
   }
 
   function cancelTest() {
     currentRun.current?.abort();
     currentRun.current = null;
+    isRunningRef.current = false;
+    setIsRunning(false);
     setState({ status: "cancelled" });
   }
 
-  return (
-    <section aria-labelledby="pipeline-test-title" className="rounded-2xl border border-border bg-card p-4 md:p-6">
-      <div className="flex items-center gap-2">
-        <FlaskConicalIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-        <h2 id="pipeline-test-title" className="font-editorial text-xl font-semibold">Modo de prueba</h2>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Compara ajustes de recuperación con el pipeline activo sobre el conjunto dorado de DIGEMID.
-        Los cambios solo se usan en esta prueba.
-      </p>
+  const content = (
+    <>
+      {!embedded ? (
+        <>
+          <div className="flex items-center gap-2">
+            <FlaskConicalIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            <h2 id="pipeline-test-title" className="font-editorial text-xl font-semibold">Modo de prueba</h2>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Compara ajustes de recuperación con el pipeline activo sobre el conjunto dorado de DIGEMID.
+            Los cambios solo se usan en esta prueba.
+          </p>
+        </>
+      ) : null}
 
       <form
-        className="mt-4"
+        className={embedded ? "" : "mt-4"}
         onChange={() => setState({ status: "idle" })}
         onReset={() => setState({ status: "idle" })}
         onSubmit={runTest}
       >
-        <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4" disabled={running}>
+        <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={isRunning}>
           <legend className="sr-only">Ajustes de recuperación para la prueba</legend>
-          <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
+          <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground">
             Modo de recuperación
             <select
               className="h-9 rounded-md border border-input bg-background px-3 font-mono text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -162,7 +175,7 @@ export function PipelineTest({
             </select>
           </label>
           {fields.map(({ key, label, min, step }) => (
-            <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium" key={key}>
+            <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-foreground" key={key}>
               {label}
               <Input
                 className="bg-background font-mono"
@@ -178,11 +191,11 @@ export function PipelineTest({
           ))}
         </fieldset>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button disabled={running} type="submit">Ejecutar prueba</Button>
-          {running ? (
-            <Button onClick={cancelTest} type="button" variant="outline">Cancelar</Button>
+          <Button disabled={isRunning} size="sm" type="submit">Ejecutar prueba</Button>
+          {isRunning ? (
+            <Button onClick={cancelTest} size="sm" type="button" variant="outline">Cancelar</Button>
           ) : (
-            <Button type="reset" variant="outline">Restablecer valores activos</Button>
+            <Button size="sm" type="reset" variant="outline">Restablecer valores activos</Button>
           )}
         </div>
       </form>
@@ -203,6 +216,14 @@ export function PipelineTest({
       {state.status === "cancelled" ? <p className="mt-4 text-sm text-muted-foreground" role="status">Prueba cancelada.</p> : null}
       {state.status === "error" ? <p className="mt-4 text-sm text-destructive" role="alert">{state.message}</p> : null}
       {state.status === "ready" ? <TestComparison result={state.result} /> : null}
+    </>
+  );
+
+  if (embedded) return <div>{content}</div>;
+
+  return (
+    <section aria-labelledby="pipeline-test-title" className="rounded-2xl border border-border bg-card p-4 md:p-6">
+      {content}
     </section>
   );
 }
