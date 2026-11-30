@@ -6,7 +6,7 @@ import { playPcm, voiceError } from "@/lib/voice-audio";
 
 export function useAnswerPlayback() {
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadingId, setLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
   const active = useRef<{ controller: AbortController; context: AudioContext } | null>(null);
 
@@ -24,7 +24,7 @@ export function useAnswerPlayback() {
   function stop() {
     releasePlayback();
     setPlayingId(null);
-    setLoading(false);
+    setLoadingId(null);
   }
 
   async function play(id: string, text: string, urgent: boolean) {
@@ -40,7 +40,7 @@ export function useAnswerPlayback() {
       const { controller, context } = playback;
       active.current = playback;
       setPlayingId(id);
-      setLoading(true);
+      setLoadingId(id);
       await context.resume();
       const response = await fetch("/api/v1/voice/speak", {
         method: "POST",
@@ -50,7 +50,9 @@ export function useAnswerPlayback() {
       });
       if (!response.ok) throw await voiceError(response, "No se pudo reproducir la respuesta.");
       await playPcm(response, context, controller.signal, () => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoadingId((current) => (current === id ? null : current));
+        }
       });
     } catch (cause) {
       if (!playback?.controller.signal.aborted) {
@@ -61,9 +63,19 @@ export function useAnswerPlayback() {
         });
       }
     } finally {
-      if (playback && active.current === playback) stop();
+      setLoadingId((current) => (current === id ? null : current));
+      if (playback && active.current === playback) {
+        releasePlayback();
+        setPlayingId(null);
+      }
     }
   }
 
-  return { playingId, loading, error, play, stop };
+  return {
+    playingId,
+    loading: loadingId !== null && loadingId === playingId,
+    error,
+    play,
+    stop,
+  };
 }

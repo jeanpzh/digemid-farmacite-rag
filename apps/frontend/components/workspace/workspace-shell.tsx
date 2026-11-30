@@ -1,16 +1,48 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { ChatLayout } from "@/components/ui/chatcn/chat-layout";
+import { SourcesPanel } from "@/components/workspace/sources-panel";
+import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { WorkspaceSidebar } from "@/components/workspace/workspace-sidebar";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { activeCitation, closeSources, panelCitations, selectPanelCitation } = useWorkspace();
+  const isChat = pathname === "/" || pathname?.startsWith("/chat");
+  const hasPanel = Boolean(isChat && panelCitations.length > 0);
+
   return (
-    <div className="flex h-svh min-h-0 w-full flex-col overflow-hidden bg-background md:flex-row">
-      <WorkspaceSidebar />
-      <main className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {children}
-      </main>
-    </div>
+    <ChatLayout
+      autoSaveId="digemid-chat-layout"
+      defaultSidebarCollapsed
+      fullHeight
+      onPanelOpenChange={(open) => {
+        if (!open) closeSources();
+      }}
+      panel={
+        hasPanel ? (
+          <SourcesPanel
+            activeCitation={activeCitation}
+            citations={panelCitations}
+            onClose={closeSources}
+            onSelect={selectPanelCitation}
+          />
+        ) : undefined
+      }
+      panelBackLabel="Volver al chat"
+      panelDefaultSize={46}
+      panelLabel="Fuentes consultadas"
+      panelMaxSize={65}
+      panelMinSize="340px"
+      panelOpen={Boolean(isChat && activeCitation !== null)}
+      sidebar={<WorkspaceSidebar />}
+      skipLabel="Ir a la consulta"
+      threadMinSize="380px"
+    >
+      {children}
+    </ChatLayout>
   );
 }
