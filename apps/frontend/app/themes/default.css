@@ -1,0 +1,53 @@
+/* Active theme palette: Cool Slate & Indigo (OKLCH, hue 262).
+   Override these tokens in another theme file or [data-theme] scope to re-skin
+   both the core workspace and chatcn components from a single source of truth. */
+
+:root {
+  /* Surface hierarchy */
+  --surface-canvas: oklch(1 0 0);
+  --surface-subtle: oklch(0.985 0.0012 262);
+  --surface-elevated: oklch(1 0 0);
+  --surface-card: oklch(1 0 0);
+  --surface-inset: oklch(0.975 0.0014 262);
+
+  /* Adaptive neutral scale (100 = lightest fill, 1000 = primary ink) */
+  --neutral-100: oklch(0.97 0.0016 262);
+  --neutral-200: oklch(0.95 0.0018 262);
+  --neutral-300: oklch(0.93 0.002 262);
+  --neutral-400: oklch(0.91 0.0022 262);
+  --neutral-500: oklch(0.86 0.0026 262);
+  --neutral-600: oklch(0.8 0.003 262);
+  --neutral-700: oklch(0.7 0.0036 262);
+  --neutral-800: oklch(0.525 0.004 262);
+  --neutral-900: oklch(0.44 0.0044 262);
+  --neutral-1000: oklch(0.145 0.0052 262);
+
+  /* Brand accent */
+  --brand-accent: oklch(0.55 0.2 262);
+  --brand-accent-foreground: oklch(1 0 0);
+}
+
+.dark {
+  /* Surface hierarchy */
+  --surface-canvas: oklch(0.145 0.0032 262);
+  --surface-subtle: oklch(0.178 0.0034 262);
+  --surface-elevated: oklch(0.205 0.0034 262);
+  --surface-card: oklch(0.175 0.0034 262);
+  --surface-inset: oklch(0.155 0.0032 262);
+
+  /* Adaptive neutral scale (100 = subtle dark fill, 1000 = primary light ink) */
+  --neutral-100: oklch(0.195 0.0036 262);
+  --neutral-200: oklch(0.225 0.0036 262);
+  --neutral-300: oklch(0.255 0.0036 262);
+  --neutral-400: oklch(0.285 0.0036 262);
+  --neutral-500: oklch(0.34 0.0036 262);
+  --neutral-600: oklch(0.41 0.0034 262);
+  --neutral-700: oklch(0.5 0.0032 262);
+  --neutral-800: oklch(0.62 0.003 262);
+  --neutral-900: oklch(0.72 0.0024 262);
+  --neutral-1000: oklch(0.97 0.001 262);
+
+  /* Brand accent */
+  --brand-accent: oklch(0.7 0.18 262);
+  --brand-accent-foreground: oklch(0.18 0.04 262);
+}

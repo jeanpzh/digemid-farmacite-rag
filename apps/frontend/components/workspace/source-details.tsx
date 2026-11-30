@@ -16,7 +16,24 @@ import {
   sourceOrigin, type LibrarySource,
 } from "@/lib/source-library";
 
-const formatDate = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short" });
+const formatDate = new Intl.DateTimeFormat("es-PE", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "America/Lima",
+});
+
+function formatSourceTimestamp(value: string) {
+  return formatDate.format(new Date(value));
+}
+
+function getActivityStageLabel(source: LibrarySource) {
+  if (source.status === "processing") {
+    if (source.index_stage === "embedding") return "Preparando fragmentos";
+    if (source.index_stage === "saving") return "Guardando fragmentos";
+    if (source.index_stage === "extracting") return "Extrayendo texto";
+  }
+  return source.status === "indexed" ? "Indexación completada" : indexLabels[source.status];
+}
 
 export function SourceStatuses({ source }: { source: LibrarySource }) {
   return (
@@ -24,6 +41,106 @@ export function SourceStatuses({ source }: { source: LibrarySource }) {
       <Badge variant={source.status === "failed" ? "destructive" : "outline"}>{indexLabels[source.status]}</Badge>
       <Badge variant={isAvailable(source) ? "secondary" : "outline"}>{chatStatus(source)}</Badge>
     </div>
+  );
+}
+
+function SourceMetadataTab({ officialUrl, pdf, source }: { officialUrl: string | null; pdf: string | null; source: LibrarySource }) {
+  return (
+    <>
+      <dl className="grid grid-cols-2 gap-y-3 text-sm">
+        <dt className="text-muted-foreground">Origen</dt><dd>{sourceOrigin(source)}</dd>
+        <dt className="text-muted-foreground">Añadido</dt><dd>{formatSourceTimestamp(source.created_at)}</dd>
+        <dt className="text-muted-foreground">Vigencia</dt><dd>{source.effective_on ?? "Por verificar"}</dd>
+        {source.indexed_at && <><dt className="text-muted-foreground">Indexado</dt><dd>{formatSourceTimestamp(source.indexed_at)}</dd></>}
+      </dl>
+      <div className="mt-5 flex flex-wrap gap-3">
+        {pdf && <a href={pdf} target="_blank" rel="noreferrer" className="underline underline-offset-4">Abrir PDF</a>}
+        {officialUrl && <a href={officialUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">Ver fuente oficial</a>}
+      </div>
+    </>
+  );
+}
+
+function SourceVersionsTab({
+  busy,
+  canPublish,
+  officialUrl,
+  onPublish,
+  previous,
+  replacement,
+  replaces,
+  setReplaces,
+  source,
+  versionChoices,
+}: {
+  busy: boolean;
+  canPublish: boolean;
+  officialUrl: string | null;
+  onPublish: (event: FormEvent<HTMLFormElement>) => void;
+  previous?: LibrarySource;
+  replacement?: LibrarySource;
+  replaces: string;
+  setReplaces: (value: string) => void;
+  source: LibrarySource;
+  versionChoices: Array<{ value: string; label: string }>;
+}) {
+  return (
+    <>
+      {previous && <p className="mb-3 text-sm">Reemplazó a <strong>{previous.filename}</strong>.</p>}
+      {replacement && <p className="mb-3 text-sm">Reemplazado por <strong>{replacement.filename}</strong>.</p>}
+      {canPublish ? (
+        <form className="flex flex-col gap-3" onSubmit={onPublish}>
+          <h3 className="font-editorial text-lg font-semibold">Publicar en chat</h3>
+          <label className="grid gap-1 text-sm">Enlace a la fuente oficial
+            <Input name="sourceUrl" defaultValue={officialUrl ?? ""} placeholder="https://" type="url" />
+          </label>
+          <label className="grid gap-1 text-sm">Fecha de vigencia verificada
+            <Input name="effectiveOn" defaultValue={source.effective_on ?? ""} type="date" />
+          </label>
+          <Select items={versionChoices} value={replaces} onValueChange={(value) => setReplaces(value ?? "none")}>
+            <SelectTrigger aria-label="Fuente que se reemplazará" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>{versionChoices.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+          </Select>
+          {replaces !== "none" && <p className="text-sm text-muted-foreground">La versión actual seguirá disponible hasta que apruebes el reemplazo.</p>}
+          <Button type="submit" disabled={busy}>{replaces === "none" ? "Publicar en chat" : "Aprobar reemplazo"}</Button>
+        </form>
+      ) : !previous && !replacement ? <p className="text-sm text-muted-foreground">No hay reemplazos registrados.</p> : null}
+    </>
+  );
+}
+
+function SourceActivityTab({ busy, onRetry, source }: { busy: boolean; onRetry: () => void; source: LibrarySource }) {
+  return (
+    <>
+      <h3 className="mb-4 font-editorial text-xl font-semibold">Progreso de indexación</h3>
+      <ol className="space-y-4 text-sm">
+        <li className="flex items-center gap-2"><CheckCircle2Icon aria-hidden="true" className="size-4 text-emerald-700 dark:text-emerald-400" />PDF recibido</li>
+        {source.chunks_total !== null && <li className="flex items-center gap-2"><CheckCircle2Icon aria-hidden="true" className="size-4 text-emerald-700 dark:text-emerald-400" />Texto extraído</li>}
+        <li className="flex items-center gap-2">
+          {source.status === "processing" ? <LoaderCircleIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" /> : <CircleIcon aria-hidden="true" className="size-4" />}
+          {getActivityStageLabel(source)}
+        </li>
+      </ol>
+      {source.chunks_total !== null && source.chunks_done !== null && source.status !== "failed" && (
+        <div className="mt-4">
+          <Progress aria-label="Fragmentos preparados" className="[&_[data-slot=progress-track]]:h-2 [&_[data-slot=progress-track]]:bg-secondary" value={source.chunks_done} max={source.chunks_total} />
+          <p className="mt-1 text-sm text-muted-foreground">{source.chunks_done} de {source.chunks_total} fragmentos {source.status === "indexed" ? "guardados" : "preparados"}</p>
+        </div>
+      )}
+      {source.status === "failed" && (
+        <div className="mt-4 space-y-3">
+          <p className="text-sm text-destructive">{source.error}</p>
+          <Button disabled={busy} onClick={onRetry} variant="outline">Reintentar</Button>
+        </div>
+      )}
+      {!isAvailable(source) && source.publication === "review" && (
+        <p className="mt-5 border-t pt-4 text-sm text-muted-foreground">
+          {isProcessing(source) ? "Disponible tras indexación y revisión." : "Disponible tras aprobación."}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -42,10 +159,10 @@ export function SourceDetails({
   const canPublish = source.status === "indexed" && source.publication === "review";
   const previous = documents.find((item) => item.id === source.replaces_id);
   const replacement = documents.find((item) => item.replaces_id === source.id);
-  const available = documents.filter(isAvailable);
-  const versionChoices = [{ value: "none", label: "Publicar como fuente nueva" }, ...available.map(
-    (item) => ({ value: item.id, label: item.filename }),
-  )];
+  const versionChoices = [
+    { value: "none", label: "Publicar como fuente nueva" },
+    ...documents.filter(isAvailable).map((item) => ({ value: item.id, label: item.filename })),
+  ];
 
   async function action(suffix: "retry" | "publish", data?: object) {
     setBusy(true);
@@ -85,70 +202,24 @@ export function SourceDetails({
           <TabsTrigger value="activity">Actividad</TabsTrigger>
         </TabsList>
         <TabsContent value="details">
-          <dl className="grid grid-cols-2 gap-y-3 text-sm">
-            <dt className="text-muted-foreground">Origen</dt><dd>{sourceOrigin(source)}</dd>
-            <dt className="text-muted-foreground">Añadido</dt><dd>{formatDate.format(new Date(source.created_at))}</dd>
-            <dt className="text-muted-foreground">Vigencia</dt><dd>{source.effective_on ?? "Por verificar"}</dd>
-            {source.indexed_at && <><dt className="text-muted-foreground">Indexado</dt><dd>{formatDate.format(new Date(source.indexed_at))}</dd></>}
-          </dl>
-          <div className="mt-5 flex flex-wrap gap-3">
-            {pdf && <a href={pdf} target="_blank" rel="noreferrer" className="underline underline-offset-4">Abrir PDF</a>}
-            {officialUrl && <a href={officialUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">Ver fuente oficial</a>}
-          </div>
+          <SourceMetadataTab officialUrl={officialUrl} pdf={pdf} source={source} />
         </TabsContent>
         <TabsContent value="versions">
-          {previous && <p className="mb-3 text-sm">Reemplazó a <strong>{previous.filename}</strong>.</p>}
-          {replacement && <p className="mb-3 text-sm">Reemplazado por <strong>{replacement.filename}</strong>.</p>}
-          {canPublish ? (
-            <form className="flex flex-col gap-3" onSubmit={publish}>
-              <h3 className="font-editorial text-lg font-semibold">Publicar en chat</h3>
-              <label className="grid gap-1 text-sm">Enlace a la fuente oficial
-                <Input name="sourceUrl" defaultValue={officialUrl ?? ""} placeholder="https://" type="url" />
-              </label>
-              <label className="grid gap-1 text-sm">Fecha de vigencia verificada
-                <Input name="effectiveOn" defaultValue={source.effective_on ?? ""} type="date" />
-              </label>
-              <Select items={versionChoices} value={replaces} onValueChange={(value) => setReplaces(value ?? "none")}>
-                <SelectTrigger aria-label="Fuente que se reemplazará" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>{versionChoices.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-              </Select>
-              {replaces !== "none" && <p className="text-sm text-muted-foreground">La versión actual seguirá disponible hasta que apruebes el reemplazo.</p>}
-              <Button type="submit" disabled={busy}>{replaces === "none" ? "Publicar en chat" : "Aprobar reemplazo"}</Button>
-            </form>
-          ) : !previous && !replacement ? <p className="text-sm text-muted-foreground">No hay reemplazos registrados.</p> : null}
+          <SourceVersionsTab
+            busy={busy}
+            canPublish={canPublish}
+            officialUrl={officialUrl}
+            onPublish={publish}
+            previous={previous}
+            replacement={replacement}
+            replaces={replaces}
+            setReplaces={setReplaces}
+            source={source}
+            versionChoices={versionChoices}
+          />
         </TabsContent>
         <TabsContent value="activity">
-          <h3 className="mb-4 font-editorial text-xl font-semibold">Progreso de indexación</h3>
-          <ol className="space-y-4 text-sm">
-            <li className="flex items-center gap-2"><CheckCircle2Icon aria-hidden="true" className="size-4 text-emerald-700 dark:text-emerald-400" />PDF recibido</li>
-            {source.chunks_total !== null && <li className="flex items-center gap-2"><CheckCircle2Icon aria-hidden="true" className="size-4 text-emerald-700 dark:text-emerald-400" />Texto extraído</li>}
-            <li className="flex items-center gap-2">
-              {source.status === "processing" ? <LoaderCircleIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" /> : <CircleIcon aria-hidden="true" className="size-4" />}
-              {source.index_stage === "embedding" && source.status === "processing" ? "Preparando fragmentos"
-                : source.index_stage === "saving" && source.status === "processing" ? "Guardando fragmentos"
-                : source.index_stage === "extracting" && source.status === "processing" ? "Extrayendo texto"
-                : source.status === "indexed" ? "Indexación completada" : indexLabels[source.status]}
-            </li>
-          </ol>
-          {source.chunks_total !== null && source.chunks_done !== null && source.status !== "failed" && (
-            <div className="mt-4">
-              <Progress aria-label="Fragmentos preparados" className="[&_[data-slot=progress-track]]:h-2 [&_[data-slot=progress-track]]:bg-secondary" value={source.chunks_done} max={source.chunks_total} />
-              <p className="mt-1 text-sm text-muted-foreground">{source.chunks_done} de {source.chunks_total} fragmentos {source.status === "indexed" ? "guardados" : "preparados"}</p>
-            </div>
-          )}
-          {source.status === "failed" && (
-            <div className="mt-4 space-y-3">
-              <p className="text-sm text-destructive">{source.error}</p>
-              <Button disabled={busy} onClick={() => void action("retry")} variant="outline">Reintentar</Button>
-            </div>
-          )}
-          {!isAvailable(source) && source.publication === "review" && (
-            <p className="mt-5 border-t pt-4 text-sm text-muted-foreground">
-              {isProcessing(source) ? "Disponible tras indexación y revisión." : "Disponible tras aprobación."}
-            </p>
-          )}
+          <SourceActivityTab busy={busy} onRetry={() => void action("retry")} source={source} />
         </TabsContent>
       </Tabs>
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

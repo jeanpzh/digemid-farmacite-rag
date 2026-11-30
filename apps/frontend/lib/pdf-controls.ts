@@ -16,3 +16,33 @@ export function changePdfScale(currentScale: number, delta: number) {
     MAX_PDF_SCALE,
   );
 }
+
+export function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function findPdfPassageRanges(items: readonly string[], excerpt: string) {
+  const passage = excerpt.replace(/\s+/g, "");
+  const ranges = new Map<number, [number, number]>();
+  if (!passage) return ranges;
+
+  // PDF text items can split words and lines. Compare without whitespace, while
+  // retaining the original offsets for rendering the mark in each text item.
+  const words = items.map((item) => item.replace(/\s+/g, ""));
+  const match = new RegExp(escapeRegExp(passage), "iu").exec(words.join(""));
+  if (!match) return ranges;
+
+  let offset = 0;
+  const end = match.index + match[0].length;
+  for (const [index, word] of words.entries()) {
+    const startInItem = Math.max(0, match.index - offset);
+    const endInItem = Math.min(word.length, end - offset);
+    if (startInItem < endInItem) {
+      const characters = Array.from(items[index].matchAll(/\S/g));
+      ranges.set(index, [characters[startInItem].index, characters[endInItem - 1].index + 1]);
+    }
+    offset += word.length;
+    if (offset >= end) break;
+  }
+  return ranges;
+}
