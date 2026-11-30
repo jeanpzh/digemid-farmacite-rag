@@ -5,8 +5,11 @@ import { DefaultChatTransport } from "ai";
 import type { UIMessage } from "ai";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -28,10 +31,18 @@ export type ChatMessage = UIMessage<ChatMetadata, RagDataParts>;
 export type ResponseLanguage = "es" | "quz";
 export type ReadingLevel = "standard" | "plain";
 
+export type SelectedCitation = { citationId: string; messageId: string };
+
 type WorkspaceContextValue = {
   conversationId: string;
   messages: ChatMessage[];
   citations: Citation[];
+  selectedCitation: SelectedCitation | null;
+  panelCitations: Citation[];
+  activeCitation: Citation | null;
+  selectCitation: (citation: Citation, citations: Citation[], messageId: string) => void;
+  selectPanelCitation: (citation: Citation) => void;
+  closeSources: () => void;
   retrievalStatus: RetrievalStatus | null;
   status: "submitted" | "streaming" | "ready" | "error";
   error?: Error;
@@ -84,6 +95,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const ragasEnabled = ragasOverride ?? ragasDefault;
   const [retrievalStatus, setRetrievalStatus] =
     useState<RetrievalStatus | null>(null);
+  const [selectedCitation, setSelectedCitation] = useState<SelectedCitation | null>(null);
+  const [panelCitations, setPanelCitations] = useState<Citation[]>([]);
+  const citationTriggerRef = useRef<string | null>(null);
+
   const { messages, sendMessage, setMessages, stop, status, error } =
     useChat<ChatMessage>({
       transport,
@@ -100,7 +115,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     });
 
   const isLoading = status === "streaming" || status === "submitted";
-  const citations = getCitations(messages);
+  const citations = useMemo(() => getCitations(messages), [messages]);
+  const visiblePanelCitations = useMemo(
+    () => (messages.length === 0 ? [] : panelCitations),
+    [messages.length, panelCitations],
+  );
+  const activeCitation = useMemo(
+    () =>
+      selectedCitation
+        ? visiblePanelCitations.find((c) => c.id === selectedCitation.citationId) ?? null
+        : null,
+    [selectedCitation, visiblePanelCitations],
+  );
 
   useEffect(() => {
     if (!isLoading) return;
@@ -110,24 +136,52 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [isLoading, messages.length]);
+  }, [isLoading]);
 
-  function submitQuestion(question: string) {
-    const trimmedQuestion = question.trim();
-    if (!trimmedQuestion || isLoading) {
-      return;
-    }
+  const selectCitation = useCallback(
+    (citation: Citation, nextCitations: Citation[], messageId: string) => {
+      citationTriggerRef.current = citation.id;
+      setPanelCitations(nextCitations);
+      setSelectedCitation({ citationId: citation.id, messageId });
+    },
+    [],
+  );
 
-    setRagasOverride((current) => current ?? ragasDefault);
-    setRetrievalStatus(null);
-    sendMessage(
-      { text: trimmedQuestion },
-      { body: { requestId: crypto.randomUUID(), language, readingLevel } },
-    );
-    setInput("");
-  }
+  const selectPanelCitation = useCallback((citation: Citation) => {
+    citationTriggerRef.current = citation.id;
+    setSelectedCitation((prev) => (prev ? { ...prev, citationId: citation.id } : prev));
+  }, []);
 
-  function startNewConversation() {
+  const closeSources = useCallback(() => {
+    setSelectedCitation(null);
+    setPanelCitations([]);
+    window.requestAnimationFrame(() => {
+      const id = citationTriggerRef.current;
+      if (id) {
+        document.querySelector<HTMLButtonElement>(`[data-citation-id="${CSS.escape(id)}"]`)?.focus();
+      }
+    });
+  }, []);
+
+  const submitQuestion = useCallback(
+    (question: string) => {
+      const trimmedQuestion = question.trim();
+      if (!trimmedQuestion || isLoading) {
+        return;
+      }
+
+      setRagasOverride((current) => current ?? ragasDefault);
+      setRetrievalStatus(null);
+      sendMessage(
+        { text: trimmedQuestion },
+        { body: { requestId: crypto.randomUUID(), language, readingLevel } },
+      );
+      setInput("");
+    },
+    [isLoading, language, ragasDefault, readingLevel, sendMessage],
+  );
+
+  const startNewConversation = useCallback(() => {
     if (isLoading) {
       stop();
     }
@@ -135,37 +189,69 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setConversationId(crypto.randomUUID());
     setRagasOverride(null);
     setRetrievalStatus(null);
+    setSelectedCitation(null);
+    setPanelCitations([]);
     setInput("");
-  }
+  }, [isLoading, setMessages, stop]);
 
-  function stopConversation() {
+  const stopConversation = useCallback(() => {
     stop();
     setRetrievalStatus(null);
-  }
+  }, [stop]);
+
+  const contextValue = useMemo<WorkspaceContextValue>(
+    () => ({
+      conversationId,
+      messages,
+      citations,
+      selectedCitation,
+      panelCitations: visiblePanelCitations,
+      activeCitation,
+      selectCitation,
+      selectPanelCitation,
+      closeSources,
+      retrievalStatus,
+      status,
+      error,
+      isLoading,
+      ragasEnabled,
+      setRagasEnabled: setRagasOverride,
+      language,
+      setLanguage,
+      readingLevel,
+      setReadingLevel,
+      input,
+      setInput,
+      submitQuestion,
+      startNewConversation,
+      stop: stopConversation,
+    }),
+    [
+      activeCitation,
+      citations,
+      closeSources,
+      conversationId,
+      error,
+      input,
+      isLoading,
+      language,
+      messages,
+      ragasEnabled,
+      readingLevel,
+      retrievalStatus,
+      selectCitation,
+      selectPanelCitation,
+      selectedCitation,
+      startNewConversation,
+      status,
+      stopConversation,
+      submitQuestion,
+      visiblePanelCitations,
+    ],
+  );
 
   return (
-    <WorkspaceContext.Provider
-      value={{
-        conversationId,
-        messages,
-        citations,
-        retrievalStatus,
-        status,
-        error,
-        isLoading,
-        ragasEnabled,
-        setRagasEnabled: setRagasOverride,
-        language,
-        setLanguage,
-        readingLevel,
-        setReadingLevel,
-        input,
-        setInput,
-        submitQuestion,
-        startNewConversation,
-        stop: stopConversation,
-      }}
-    >
+    <WorkspaceContext.Provider value={contextValue}>
       {children}
     </WorkspaceContext.Provider>
   );
