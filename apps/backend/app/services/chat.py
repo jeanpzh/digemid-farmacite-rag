@@ -71,6 +71,17 @@ def format_history(messages: Sequence[BaseMessage]) -> str:
         history.append(f"{role}: {content}")
     return "\n".join(history)
 
+_ALNUM_RE = re.compile(r"[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+")
+
+
+def _is_non_query(question: str, history: str) -> bool:
+    """Reject empty or ultra-short gibberish like '?XD' when there is no prior context."""
+    if history.strip():
+        return False
+    alnum = "".join(_ALNUM_RE.findall(question))
+    return len(alnum) < 3
+
+
 class ChatService:
     def __init__(
         self,
@@ -114,6 +125,26 @@ class ChatService:
         working_question = question
 
         try:
+            if _is_non_query(question, history):
+                yield RetrievalStatusChanged(
+                    phase="retrieval",
+                    state="complete",
+                    label="Consulta insuficiente",
+                )
+                clock.mark("first_token")
+                yield TextDelta(
+                    text=(
+                        "No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta. "
+                        "Indique el nombre de un medicamento, principio activo o norma DIGEMID."
+                    )
+                )
+                yield _build_turn_metrics(
+                    clock,
+                    language=effective_language,
+                    reading_level=reading_level,
+                )
+                return
+
             if self._language_mode is not None and (
                 language == "quz" or detect_quechua_signal(question)
             ):
