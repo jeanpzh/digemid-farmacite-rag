@@ -6,11 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --no-warnings --import ./test-loader.mjs --test lib/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.61",
-    "@base-ui/react": "^1.7.0",
+    "@base-ui/react": "^1.9.0",
     "@gsap/react": "^2.1.2",
     "@hookform/resolvers": "^5.7.1",
     "@phosphor-icons/react": "^2.1.10",
