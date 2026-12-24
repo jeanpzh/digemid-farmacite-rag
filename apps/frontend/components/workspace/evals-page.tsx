@@ -8,9 +8,9 @@ import { StatCard, StatCardGroup } from "@/components/ui/chatcn/stat-card";
 import { FeedbackQueuePanel } from "@/components/workspace/feedback-queue-panel";
 import { MobileSidebarTrigger } from "@/components/workspace/mobile-sidebar-trigger";
 import { cn } from "@/lib/utils";
+import { caseScore, caseStatus, criticalFactAccuracy, meanDefined, PASS_THRESHOLD } from "@/lib/eval-status";
 import { evalRunDetailResponseSchema, evalRunsResponseSchema, type EvalResult, type EvalRun } from "@/lib/validation/ragas";
 
-const PASS_THRESHOLD = 0.85;
 const CATEGORY_LABELS: Record<string, string> = { all: "Todas", standalone: "Standalone", followup: "Seguimiento", multi_medicine: "Multimedicamento", out_of_domain: "Fuera de dominio" };
 const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 const dateFormat = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" });
@@ -20,17 +20,12 @@ const fmtDate = (v: string | null | undefined) => {
   return Number.isNaN(d.getTime()) ? v : dateFormat.format(d);
 };
 
-function meanDefined(values: Array<number | null | undefined>): number | undefined {
-  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-  return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : undefined;
-}
-
 function runAvgScore(run: EvalRun | null): number | undefined {
   if (!run) return undefined;
   return meanDefined([run.avg_faithfulness, run.avg_context_precision, run.avg_context_recall, run.avg_response_relevancy]);
 }
 
-function buildCaseReasoning(item: EvalResult): string {
+function buildCaseReasoning(item: EvalResult, missingFacts: string[] = []): string {
   const lines: string[] = [];
   const categoryLabel = CATEGORY_LABELS[item.category] ?? item.category;
   if (item.category === "out_of_domain") {
@@ -39,6 +34,9 @@ function buildCaseReasoning(item: EvalResult): string {
     lines.push(
       `${categoryLabel} (${item.case_id}) · Fidelidad ${fmtPct(item.faithfulness)} · Precisión ${fmtPct(item.context_precision)} · Recall ${fmtPct(item.context_recall)} · Relevancia ${fmtPct(item.response_relevancy)}`,
     );
+  }
+  if (missingFacts.length > 0) {
+    lines.push("", "Datos críticos ausentes o distintos de la referencia:", ...missingFacts.map((fact) => `✗ ${fact}`));
   }
   if (item.claims.length > 0) {
     const supportedCount = item.claims.filter((c) => c.supported).length;
@@ -56,16 +54,11 @@ function buildCaseReasoning(item: EvalResult): string {
   return lines.join("\n");
 }
 
-function toEvalCase(item: EvalResult, judgeModel?: string | null): EvalCase {
+function toEvalCase(item: EvalResult, run?: EvalRun | null): EvalCase {
   const isOod = item.category === "out_of_domain";
-  const score = isOod
-    ? (item.passed_refusal ? 1 : 0)
-    : meanDefined([item.faithfulness, item.context_precision, item.context_recall, item.response_relevancy]);
-  const status = isOod
-    ? (item.passed_refusal ? "passed" : "failed")
-    : score !== undefined && score >= PASS_THRESHOLD
-      ? "passed"
-      : "failed";
+  const criticalFacts = run?.metadata?.critical_facts?.[item.case_id];
+  const score = caseScore(item);
+  const status = caseStatus(item, criticalFacts);
   const latencyMs =
     item.retrieval_ms != null || item.ttft_ms != null
       ? (item.retrieval_ms ?? 0) + (item.ttft_ms ?? 0)
@@ -81,8 +74,8 @@ function toEvalCase(item: EvalResult, judgeModel?: string | null): EvalCase {
     score,
     status,
     latencyMs,
-    grader: judgeModel || undefined,
-    reasoning: buildCaseReasoning(item),
+    grader: run?.judge_model || undefined,
+    reasoning: buildCaseReasoning(item, criticalFacts?.missing),
   };
 }
 
@@ -157,6 +150,7 @@ function EvalRunOverview({
         <StatCard delta={deltaOf(selectedRun.p95_retrieval_ms, previousRun?.p95_retrieval_ms, "number")} goodDirection="down" label="Recuperación p95" locale="es-PE" trend={trendOf((r) => r.p95_retrieval_ms)} trendStyle="bars" unit="ms" value={selectedRun.p95_retrieval_ms != null ? Math.round(selectedRun.p95_retrieval_ms) : null} />
         <StatCard delta={deltaOf(selectedRun.avg_ttft_ms, previousRun?.avg_ttft_ms, "number")} goodDirection="down" label="TTFT promedio" locale="es-PE" trend={trendOf((r) => r.avg_ttft_ms)} trendStyle="bars" unit="ms" value={selectedRun.avg_ttft_ms != null ? Math.round(selectedRun.avg_ttft_ms) : null} />
         <StatCard delta={deltaOf(selectedRun.refusal_accuracy, previousRun?.refusal_accuracy)} format="percent" goodDirection="up" label="Rechazo fuera de dominio" locale="es-PE" trend={trendOf((r) => r.refusal_accuracy)} value={selectedRun.refusal_accuracy} />
+        <StatCard delta={deltaOf(criticalFactAccuracy(selectedRun), previousRun ? criticalFactAccuracy(previousRun) : null)} format="percent" goodDirection="up" label="Casos con datos críticos correctos" locale="es-PE" trend={trendOf(criticalFactAccuracy)} value={criticalFactAccuracy(selectedRun)} />
       </StatCardGroup>
 
       <section aria-label="Casos evaluados" className="space-y-3">
@@ -231,7 +225,7 @@ export function EvalsPage() {
       .then((detail) => {
         if (!cancelled) {
           setResults(detail.results);
-          const firstFailed = detail.results.find((r) => toEvalCase(r).status !== "passed");
+          const firstFailed = detail.results.find((r) => toEvalCase(r, detail.run).status !== "passed");
           const initialId = firstFailed?.case_id ?? detail.results[0]?.case_id;
           setExpandedCaseIds(initialId ? [initialId] : []);
           setLoadedRunId(selectedRunId);
@@ -251,7 +245,7 @@ export function EvalsPage() {
     return idx >= 0 ? runs.slice(idx).reverse() : [];
   }, [runs, selectedRunId]);
   const filteredResults = useMemo(() => (category === "all" ? results : results.filter((i) => i.category === category)), [category, results]);
-  const evalCases = useMemo(() => filteredResults.map((item) => toEvalCase(item, selectedRun?.judge_model)), [filteredResults, selectedRun?.judge_model]);
+  const evalCases = useMemo(() => filteredResults.map((item) => toEvalCase(item, selectedRun)), [filteredResults, selectedRun]);
   const evalMetrics = useMemo<EvalMetrics>(() => {
     const totalLatencyMs = evalCases.reduce((sum, c) => sum + (c.latencyMs ?? 0), 0);
     return {

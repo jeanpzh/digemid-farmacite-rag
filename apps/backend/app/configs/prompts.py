@@ -44,6 +44,7 @@ ANSWER_PROMPT = PromptTemplate.from_template(
 Si las fuentes no contienen la respuesta o la consulta no se relaciona con ellas, responde únicamente: "No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta." y NO incluyas etiquetas de cita [S#].
 Cuando sí exista respaldo en las fuentes, cada afirmación fáctica debe incluir uno o más identificadores de fuente como [S1].
 No inventes identificadores de fuente.
+Si la respuesta incluye dosis, no la dejes a medias: para cada dosis o rango que menciones indica la frecuencia, el intervalo mínimo, el máximo diario y la edad o población que den las fuentes. Si el intervalo cambia según la dosis, indica el de cada una.
 
 Historial de conversación:
 {history}

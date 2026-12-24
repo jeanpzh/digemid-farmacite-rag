@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from app.schemas.chat_events import CitationsAvailable, RetrievalStatusChanged, TextDelta
 from app.services.chat import ChatService, format_history
+from app.services.critical_facts import CriticalFact, check_critical_facts
 from app.services.ragas_evaluator import RagasEvaluator
 
 DEFAULT_DATASET_PATH = Path(__file__).resolve().parents[2] / "evals" / "digemid_golden.json"
@@ -93,6 +94,11 @@ async def evaluate_case(
         expected_refusal=bool(case.get("expected_refusal", False)),
     )
 
+    critical_facts = check_critical_facts(
+        generated_answer,
+        [CriticalFact.model_validate(fact) for fact in case.get("critical_facts", [])],
+    )
+
     return {
         "case_id": str(case["case_id"]),
         "category": str(case["category"]),
@@ -109,6 +115,7 @@ async def evaluate_case(
         "ttft_ms": ttft_ms,
         "passed_refusal": scores.passed_refusal,
         "claims": [claim.model_dump() for claim in scores.claims],
+        "critical_facts": critical_facts.model_dump() if critical_facts else None,
     }
 
 

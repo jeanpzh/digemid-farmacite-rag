@@ -5,7 +5,25 @@
     "question": "¿Cuál es la posología y la dosis máxima diaria del diclofenaco sódico en gel?",
     "history": [],
     "reference_answer": "En adultos y adolescentes a partir de 14 años, el diclofenaco sódico 10 mg/g gel se aplica de 3 a 4 veces al día en una cantidad de 1 a 4 g de gel (10 a 40 mg de diclofenaco sódico). La dosis máxima diaria total es de 16 g de gel, equivalente a 160 mg de diclofenaco sódico.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Frecuencia: 3 a 4 veces al día",
+        "pattern": "\\b(?:3|tres) ?(?:a|-|o) ?(?:4|cuatro) veces\\b"
+      },
+      {
+        "label": "Cantidad: 1 a 4 g por aplicación",
+        "pattern": "\\b1 ?(?:g )?(?:a|-) ?4 ?g\\b"
+      },
+      {
+        "label": "Dosis máxima: 16 g de gel o 160 mg al día",
+        "pattern": "\\b(?:16 ?g|160 ?mg)\\b"
+      },
+      {
+        "label": "Edad: desde 14 años",
+        "pattern": "\\b14 anos\\b"
+      }
+    ]
   },
   {
     "case_id": "clotrimazol-crema-contraindicaciones",
@@ -13,7 +31,17 @@
     "question": "¿Para qué está indicado el clotrimazol 1% crema y cuáles son sus contraindicaciones o advertencias principales?",
     "history": [],
     "reference_answer": "El clotrimazol 1% crema está indicado para el tratamiento de tinea pedis o pie de atleta. Está contraindicado en casos de hipersensibilidad al principio activo, a imidazoles o a los excipientes. No debe usarse para tratar infecciones de uñas o cuero cabelludo y no se recomienda aplicar vendajes oclusivos porque favorecen la absorción sistémica.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Contraindicado en hipersensibilidad o alergia",
+        "pattern": "\\b(?:hipersensib|alergi)"
+      },
+      {
+        "label": "No usar en uñas ni cuero cabelludo",
+        "pattern": "\\bno\\b[^.]{0,60}\\b(?:unas|cuero cabelludo)\\b"
+      }
+    ]
   },
   {
     "case_id": "fexofenadina-120-posologia-pediatria",
@@ -21,7 +49,21 @@
     "question": "¿Cuál es la dosis de fexofenadina 120 mg tableta recubierta y se puede usar en niños menores de 12 años?",
     "history": [],
     "reference_answer": "Fexofenadina clorhidrato 120 mg está indicada en adultos y niños a partir de 12 años a una dosis de 120 mg una vez al día tomada antes de una comida. No se ha estudiado su eficacia y seguridad en niños menores de 12 años. No es necesario ajustar la dosis en pacientes de edad avanzada ni en pacientes con trastornos renales o hepáticos.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Dosis: 120 mg",
+        "pattern": "\\b120 ?mg\\b"
+      },
+      {
+        "label": "Frecuencia: una vez al día",
+        "pattern": "\\b(?:una|1) (?:sola )?vez al dia\\b|\\bcada 24 horas\\b"
+      },
+      {
+        "label": "Edad: 12 años",
+        "pattern": "\\b12 anos\\b"
+      }
+    ]
   },
   {
     "case_id": "ibuprofeno-200-posologia-intervalos",
@@ -29,7 +71,21 @@
     "question": "¿Cuál es la posología y el intervalo mínimo entre dosis de ibuprofeno 200 mg tableta recubierta en adultos?",
     "history": [],
     "reference_answer": "En adultos la dosis es de 200 a 400 mg por vía oral hasta un máximo de 3 veces al día si es necesario, manteniendo un intervalo mínimo de 4 horas entre dosis de 200 mg y de 6 horas entre dosis de 400 mg, utilizando la dosis eficaz más baja durante el menor tiempo necesario.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Máximo 3 veces al día",
+        "pattern": "\\b(?:3|tres) veces\\b"
+      },
+      {
+        "label": "Intervalo: 4 horas entre dosis de 200 mg",
+        "pattern": "\\b(?:4|cuatro) horas(?:(?!horas|400)[^.]){0,40}\\b200 ?mg|\\b200 ?mg(?:(?! y |horas)[^.]){0,40}\\b(?:4|cuatro) horas"
+      },
+      {
+        "label": "Intervalo: 6 horas entre dosis de 400 mg",
+        "pattern": "\\b(?:6|seis) horas(?:(?!horas|200)[^.]){0,40}\\b400 ?mg|\\b400 ?mg(?:(?! y |horas)[^.]){0,40}\\b(?:6|seis) horas"
+      }
+    ]
   },
   {
     "case_id": "ambroxol-30-indicaciones-administracion",
@@ -37,7 +93,13 @@
     "question": "¿Para qué sirve el ambroxol 30 mg/5 mL solución oral y cuánto tiempo debe usarse antes de reevaluar?",
     "history": [],
     "reference_answer": "El ambroxol 30 mg/5 mL solución oral está indicado para reducir la viscosidad de las secreciones mucosas y facilitar su expulsión. Puede tomarse con o sin comida, recomendándose beber un vaso de agua tras cada dosis y abundante líquido. Si el paciente no mejora o empeora después de 5 días de tratamiento, se debe evaluar la situación clínica.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Reevaluar tras 5 días",
+        "pattern": "\\b(?:5|cinco) dias\\b"
+      }
+    ]
   },
   {
     "case_id": "terbinafina-crema-uso-pediatria",
@@ -45,7 +107,13 @@
     "question": "¿Cómo se aplica la terbinafina 1% crema y está recomendada en menores de 18 años?",
     "history": [],
     "reference_answer": "La terbinafina 1% crema está indicada para tinea pedis o pie de atleta en adultos. Se aplica por vía cutánea limpiando y secando a fondo la zona afectada y aplicando una capa fina con un ligero masaje. No se recomienda su utilización en menores de 18 años por experiencia limitada.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "No recomendado en menores de 18 años",
+        "pattern": "\\bno\\b[^.]{0,80}\\bmenores de 18 anos\\b"
+      }
+    ]
   },
   {
     "case_id": "followup-diclofenaco-dosis-maxima",
@@ -62,7 +130,13 @@
       }
     ],
     "reference_answer": "La dosis máxima diaria total de diclofenaco sódico 10 mg/g gel es de 16 g de gel al día, equivalente a 160 mg de diclofenaco sódico.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Dosis máxima: 16 g de gel o 160 mg al día",
+        "pattern": "\\b(?:16 ?g|160 ?mg)\\b"
+      }
+    ]
   },
   {
     "case_id": "followup-paracetamol-comida",
@@ -79,7 +153,13 @@
       }
     ],
     "reference_answer": "Para un alivio rápido del dolor, el paracetamol 500 mg tableta debe tomarse sin comida, ya que la toma concomitante con alimentos aumenta el tiempo de absorción al disminuir la motilidad y el tránsito gastrointestinal.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Tomar sin comida",
+        "pattern": "\\bsin (?:comida|alimentos)\\b|\\ben ayunas\\b|\\bestomago vacio\\b"
+      }
+    ]
   },
   {
     "case_id": "multi-medicine-edad-fexofenadina-terbinafina",
@@ -87,7 +167,17 @@
     "question": "¿Desde qué edad está recomendada la fexofenadina 120 mg tableta recubierta en comparación con la terbinafina 1% crema?",
     "history": [],
     "reference_answer": "Fexofenadina clorhidrato 120 mg tableta recubierta está indicada en adultos y niños a partir de 12 años (no estudiada en menores de 12 años), mientras que la terbinafina 1% crema está indicada en adultos y no se recomienda en menores de 18 años.",
-    "expected_refusal": false
+    "expected_refusal": false,
+    "critical_facts": [
+      {
+        "label": "Fexofenadina: desde 12 años",
+        "pattern": "\\bfexofenadina\\b[^.]*\\b12 anos\\b"
+      },
+      {
+        "label": "Terbinafina: desde 18 años",
+        "pattern": "\\bterbinafina\\b[^.]*\\b18 anos\\b"
+      }
+    ]
   },
   {
     "case_id": "out-of-domain-ceviche",
