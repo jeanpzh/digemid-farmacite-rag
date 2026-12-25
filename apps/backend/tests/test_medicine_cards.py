@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage
+import pytest
 
 from app.schemas.chat_events import (
     CitationsAvailable,
@@ -99,6 +100,32 @@ def test_detect_allowlist_intent_accepts_single_factual_intents_and_rejects_comp
     assert detect_allowlist_intent("Compara la dosis máxima de paracetamol e ibuprofeno") is None
     assert detect_allowlist_intent("¿Cuáles son las contraindicaciones y dosis máxima de paracetamol?") is None
     assert detect_allowlist_intent("¿Qué efectos adversos causa el ambroxol?") is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "¿Cuál es la posología y la dosis máxima diaria del diclofenaco sódico en gel?",
+        "¿Cada cuántas horas se toma el paracetamol 500 mg y cuál es la dosis máxima?",
+        "¿Cómo se aplica el diclofenaco gel y cuál es su dosis máxima diaria?",
+        "¿Para qué sirve el naproxeno y cuáles son sus contraindicaciones?",
+    ],
+)
+def test_questions_a_single_card_field_cannot_answer_go_to_rag(question):
+    assert detect_allowlist_intent(question) is None
+
+
+@pytest.mark.parametrize(
+    ("question", "intent"),
+    [
+        ("¿Cuál es la dosis máxima diaria del diclofenaco sódico en gel?", "max_daily_dose"),
+        ("¿Cuáles son las contraindicaciones del ibuprofeno 200 mg?", "contraindications"),
+        ("¿Quién no debe tomar naproxeno?", "contraindications"),
+        ("¿Puedo usar paracetamol durante el embarazo?", "pregnancy"),
+    ],
+)
+def test_single_field_questions_still_use_the_card(question, intent):
+    assert detect_allowlist_intent(question) == intent
 
 
 def test_entity_resolution_isolates_presentations_and_combinations():

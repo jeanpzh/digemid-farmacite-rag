@@ -6,6 +6,7 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
 from app.services.hybrid_fusion import reciprocal_rank_fusion, stable_chunk_id
+from app.services.product_isolation import isolate_requested_products
 from app.services.query_router import QueryRoute
 from app.services.turn_metrics import stage_if_active
 from app.settings import RetrievalMode, settings
@@ -135,17 +136,30 @@ class MultiqueryRetriever(BaseRetriever):
         )
         return vector_results, lexical_results
 
-    def _combine_candidates(
+    async def _combine_candidates(
         self,
+        question: str,
         vector_results: list[tuple[Document, float]],
         lexical_results: list[tuple[Document, float]],
+        *,
+        resolved_query: str = "",
     ) -> list[tuple[Document, float]]:
         # Always enforce the cosine distance gate strictly inside the vector branch.
         filtered_vector = self._filter_results(vector_results)
+        merged_lexical = self._merge_lexical(lexical_results)
+
+        # Vector rows carry no filename until enriched. Isolation runs before fusion so
+        # displaced products do not use up the candidate budget.
+        await self.vector_retriever.enrich_documents([doc for doc, _ in filtered_vector])
+        filtered_vector, merged_lexical = isolate_requested_products(
+            question,
+            filtered_vector,
+            merged_lexical,
+            resolved_query=resolved_query,
+        )
         if not self._uses_lexical:
             return filtered_vector
 
-        merged_lexical = self._merge_lexical(lexical_results)
         budget = max(self.max_results, self.candidate_limit, self.reranker_shortlist_size)
         with stage_if_active("fusion"):
             fused = reciprocal_rank_fusion(
@@ -188,7 +202,9 @@ class MultiqueryRetriever(BaseRetriever):
 
         # Pass 1: single focused search from the validated router output.
         all_vector, all_lexical = await self._search_branches([primary_query])
-        combined = self._combine_candidates(all_vector, all_lexical)
+        combined = await self._combine_candidates(
+            query, all_vector, all_lexical, resolved_query=primary_query
+        )
 
         # Deterministic coverage check: expand at most once if coverage is incomplete.
         missing_medicines = find_missing_medicines(route.medicines, combined)
@@ -223,7 +239,9 @@ class MultiqueryRetriever(BaseRetriever):
                 )
                 all_vector = [*all_vector, *extra_vector]
                 all_lexical = [*all_lexical, *extra_lexical]
-                combined = self._combine_candidates(all_vector, all_lexical)
+                combined = await self._combine_candidates(
+                    query, all_vector, all_lexical, resolved_query=primary_query
+                )
 
         return await self._finalize_documents(primary_query, combined)
 
@@ -243,7 +261,7 @@ class MultiqueryRetriever(BaseRetriever):
             )
             queries = list(dict.fromkeys([query, *generated_queries]))
         all_vector, all_lexical = await self._search_branches(queries)
-        combined = self._combine_candidates(all_vector, all_lexical)
+        combined = await self._combine_candidates(query, all_vector, all_lexical)
         return await self._finalize_documents(query, combined)
 
     def _get_relevant_documents(

@@ -123,6 +123,17 @@ _COMPARISON_OR_MULTI_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Card answers hold a single field, so a question that also asks how to take the medicine or
+# what it is for would be answered only in part. Those go to RAG.
+_UNCOVERED_REQUEST_RE = re.compile(
+    r"\bposologia\b|\bintervalos?\b|\bfrecuencia\b|\bcada\s+cuant[oa]s?\b|\bcuantas\s+veces\b|"
+    r"\bcomo\s+(?:(?:se|lo|la)\s+)?(?:debo\s+|debe\s+)?(?:tom|us|aplic|administr)\w*\b|"
+    r"\b(?:modo|forma|via)\s+de\s+(?:uso|empleo|administracion)\b|"
+    r"\bdosis\s+(?:recomendada|habitual|usual|minima)\b|"
+    r"\bpara\s+que\s+(?:sirve|se\s+(?:usa|utiliza))\b|\bindicacion(?:es)?\b",
+    re.IGNORECASE,
+)
+
 _PEDIATRIC_RE = re.compile(
     r"\bnin[oa]s?\b|\bbebes?\b|\bpediatric\w*\b|\blactantes?\b|\bmeses\b|\b\d+\s*kg\b|\bgotas?\b",
     re.IGNORECASE,
@@ -188,7 +199,7 @@ def slugify_product_key(display_name: str) -> str:
 
 def detect_allowlist_intent(question: str) -> FieldType | None:
     norm = normalize_text(question)
-    if not norm or _COMPARISON_OR_MULTI_RE.search(norm):
+    if not norm or _COMPARISON_OR_MULTI_RE.search(norm) or _UNCOVERED_REQUEST_RE.search(norm):
         return None
     matched_intents = [intent for intent, pat in _INTENT_PATTERNS if pat.search(norm)]
     # Only route clean single-intent factual queries; multi-intent questions go to RAG.

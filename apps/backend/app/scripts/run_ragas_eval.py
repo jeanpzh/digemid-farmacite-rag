@@ -105,7 +105,7 @@ async def run_evaluation(
             result = await evaluate_case(chat_service, evaluator, case)
             result_payloads.append(result)
             logger.info(
-                "[%d/%d] %s (%s) | retrieval=%s ms | F=%s P=%s R=%s Rel=%s Refusal=%s",
+                "[%d/%d] %s (%s) | retrieval=%s ms | F=%s P=%s R=%s Rel=%s Refusal=%s Critical=%s",
                 idx,
                 len(cases),
                 result["case_id"],
@@ -116,7 +116,15 @@ async def run_evaluation(
                 result["context_recall"],
                 result["response_relevancy"],
                 result["passed_refusal"],
+                result["critical_facts"],
             )
+
+        # Stored in run metadata: rag.eval_results has no column for it.
+        critical_facts = {
+            result["case_id"]: checked
+            for result in result_payloads
+            if (checked := result.pop("critical_facts")) is not None
+        }
 
         run_payload = {
             "name": run_name or f"{settings.chat_provider}-{settings.model_name}",
@@ -130,6 +138,7 @@ async def run_evaluation(
             "sample_count": len(result_payloads),
             **summarize_evaluation(result_payloads),
             "metadata": {
+                "critical_facts": critical_facts,
                 "retrieval_mode": effective_mode,
                 "retrieval_max_distance": settings.retrieval_max_distance,
                 "retrieval_min_results": settings.retrieval_min_results,
@@ -153,6 +162,14 @@ async def run_evaluation(
             f"avg_retrieval_ms={run_payload['avg_retrieval_ms']} "
             f"p95_retrieval_ms={run_payload['p95_retrieval_ms']}"
         )
+        failures = {
+            case_id: checked["missing"]
+            for case_id, checked in critical_facts.items()
+            if not checked["passed"]
+        }
+        print(f"Critical facts: {len(critical_facts) - len(failures)}/{len(critical_facts)} cases passed")
+        for case_id, missing in failures.items():
+            print(f"  FAIL {case_id}: {', '.join(missing)}")
         return run_id
     finally:
         await pg_engine.close()

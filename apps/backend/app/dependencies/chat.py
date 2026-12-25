@@ -15,6 +15,10 @@ from app.services.semantic_cache import SemanticAnswerCache
 from app.services.vector_retriever import VectorRetriever
 from app.settings import RetrievalMode, settings
 
+# Bump when retrieval, card routing or the answer prompt change, so answers cached under the
+# old rules are not replayed.
+ANSWER_POLICY_VERSION = "dose-safety-v1"
+
 
 def create_retriever(
     vector_store,
@@ -106,7 +110,10 @@ def create_chat_service(
             db_engine=metadata_engine,
             embedding_service=getattr(vector_store, "embeddings", None),
             collection=settings.vector_collection,
-            pipeline_version=f"{settings.chat_provider}:{settings.model_name}:{retrieval_mode}:{settings.reranker_model}",
+            pipeline_version=(
+                f"{settings.chat_provider}:{settings.model_name}:{retrieval_mode}:"
+                f"{settings.reranker_model}:{ANSWER_POLICY_VERSION}"
+            ),
             semantic_max_distance=settings.semantic_cache_max_distance,
             enabled=settings.semantic_cache_enabled,
         )

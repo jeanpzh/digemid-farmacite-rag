@@ -12,6 +12,11 @@ export const retrievedContextSchema = z.object({
   snippet: z.string(),
 });
 
+export const criticalFactsSchema = z.object({
+  passed: z.boolean(),
+  missing: z.array(z.string()).default([]),
+});
+
 export const evalRunSchema = z.object({
   id: z.number(),
   name: z.string(),
@@ -31,6 +36,7 @@ export const evalRunSchema = z.object({
   p95_retrieval_ms: z.number().nullable().optional(),
   avg_ttft_ms: z.number().nullable().optional(),
   refusal_accuracy: z.number().nullable().optional(),
+  metadata: z.object({ critical_facts: z.record(z.string(), criticalFactsSchema).optional() }).optional(),
   created_at: z.string().nullable().optional(),
 });
 
