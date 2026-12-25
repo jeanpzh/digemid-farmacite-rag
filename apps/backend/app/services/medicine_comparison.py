@@ -33,7 +33,8 @@ from app.services.medicine_card_extractor import (
 from app.services.medicine_card_store import (
     MedicineCardStore,
     _ADULT_RE,
-    _PEDIATRIC_RE,
+    _PEDIATRIC_EXPLICIT_RE,
+    _PEDIATRIC_HEURISTIC_RE,
     _PREGNANCY_RE,
     _resolve_matching_cards,
     contains_strength,
@@ -167,11 +168,11 @@ def _detect_population_focus(question: str) -> Literal["general", "adultos", "pe
     norm = normalize_text(question)
     if _PREGNANCY_RE.search(norm):
         return "embarazo"
-    if _PEDIATRIC_RE.search(norm):
+    if _PEDIATRIC_EXPLICIT_RE.search(norm):
         return "pediatrico"
     if _ADULT_RE.search(norm):
         return "adultos"
-    if re.search(r"\bsuspension\b", norm):
+    if _PEDIATRIC_HEURISTIC_RE.search(norm) or re.search(r"\bsuspension\b", norm):
         return "pediatrico"
     return "general"
 

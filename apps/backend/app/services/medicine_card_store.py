@@ -130,8 +130,18 @@ _UNCOVERED_REQUEST_RE = re.compile(
     re.IGNORECASE,
 )
 
+_PEDIATRIC_EXPLICIT_RE = re.compile(
+    r"\bnin[oa]s?\b|\bbebes?\b|\bpediatric\w*\b|\blactantes?\b",
+    re.IGNORECASE,
+)
+
+_PEDIATRIC_HEURISTIC_RE = re.compile(
+    r"\bmeses\b|\b\d+\s*kg\b|\bgotas?\b",
+    re.IGNORECASE,
+)
+
 _PEDIATRIC_RE = re.compile(
-    r"\bnin[oa]s?\b|\bbebes?\b|\bpediatric\w*\b|\blactantes?\b|\bmeses\b|\b\d+\s*kg\b|\bgotas?\b",
+    f"{_PEDIATRIC_EXPLICIT_RE.pattern}|{_PEDIATRIC_HEURISTIC_RE.pattern}",
     re.IGNORECASE,
 )
 

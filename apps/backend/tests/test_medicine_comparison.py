@@ -55,6 +55,9 @@ LEFT_PRODUCT = ComparedProduct(
     [
         ("para lactantes", "pediatrico"),
         ("para 12 kg", "pediatrico"),
+        ("para un niño de 15 kg", "pediatrico"),
+        ("para un adulto de 70 kg", "adultos"),
+        ("en gotas para adultos", "adultos"),
         ("si estoy amamantando", "embarazo"),
         ("para gestantes", "embarazo"),
         ("para adolescentes", "adultos"),
