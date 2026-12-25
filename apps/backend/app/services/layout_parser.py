@@ -85,6 +85,22 @@ def _is_header_like_row(row: list[str]) -> bool:
     return bool(_HEADER_KEYWORD_RE.search(joined))
 
 
+_MEASUREMENT_RE = re.compile(r"\d\s*(?:kg|mg|mcg|ml|g|meses|años|gotas)\b", re.IGNORECASE)
+
+
+def _is_new_measured_row(previous: list[str], current: list[str]) -> bool:
+    """Tell a dosing row beside a merged cell from the wrapped lines of the row above.
+
+    Two or more columns that already hold a complete measurement and receive another one
+    ("5 kg | 2 ml" then "10 kg | 4 ml") are separate doses, and must never be joined.
+    """
+    repeated = sum(
+        bool(_MEASUREMENT_RE.search(prev) and _MEASUREMENT_RE.search(cur)) and prev.count("(") == prev.count(")")
+        for prev, cur in zip(previous, current)
+    )
+    return repeated >= 2
+
+
 def _coalesce_merged_subrows(raw_rows: list[list[str | None]]) -> list[list[str]]:
     """Collapse pdfplumber sub-rows that belong to the same vertically merged logical row.
 
@@ -132,6 +148,11 @@ def _coalesce_merged_subrows(raw_rows: list[list[str | None]]) -> list[list[str]
 
         if logical_rows and (has_tail_none or col0_none_mid_split):
             cur = logical_rows[-1]
+            if _is_new_measured_row(cur, cleaned):
+                # Cells without a top border are merged with the row above, so they keep its value.
+                logical_rows.append([cur[i] if raw_cell is None else cleaned[i] for i, raw_cell in enumerate(active_raw)])
+                cur_has_line_splits = False
+                continue
             for idx, piece in enumerate(cleaned):
                 if piece:
                     cur[idx] = f"{cur[idx]} {piece}".strip() if cur[idx] else piece

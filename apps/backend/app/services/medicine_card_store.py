@@ -16,6 +16,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.schemas.chat_events import Citation, CitationLocation, CitationSource
+from app.services.product_isolation import find_ingredients
 
 logger = logging.getLogger(__name__)
 
@@ -64,20 +65,24 @@ _FORMULATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("tableta", re.compile(r"\btabletas?\b|\bcomprimidos?\b|\bpastillas?\b")),
     ("capsula blanda", re.compile(r"\bcapsulas?\s+blandas?\b")),
     ("capsula", re.compile(r"\bcapsulas?\b")),
+    ("polvo", re.compile(r"\bpolvo\b")),
     ("suspension oral", re.compile(r"\bsuspension(?:es)?(?:\s+oral)?\b")),
-    ("solucion oral", re.compile(r"\bsolucion(?:\s+oral)?\b|\bgotas?\b")),
+    ("solucion topica", re.compile(r"\bsolucion\s+(?:topica|cutanea)\b")),
+    ("solucion oftalmica", re.compile(r"\b(?:solucion|gotas?)\s+oftalmicas?\b")),
+    ("solucion bucal", re.compile(r"\bsolucion\s+bucal\b|\bpulverizacion\s+bucal\b|\bspray\s+bucal\b")),
+    ("solucion oral", re.compile(r"\bsolucion\s+oral\b|\bgotas?\b")),
     ("jarabe", re.compile(r"\bjarabes?\b")),
     ("gel", re.compile(r"\bgel(?:es)?\b")),
     ("crema", re.compile(r"\bcremas?\b")),
-    ("pomada rectal", re.compile(r"\bpomada(?:\s+rectal)?\b")),
+    ("pomada rectal", re.compile(r"\bpomada\s+rectal\b")),
+    ("pomada", re.compile(r"\bpomada\b")),
     ("parche transdermico", re.compile(r"\bparches?(?:\s+transdermicos?)?\b")),
-    ("polvo", re.compile(r"\bpolvo\b|\bsobres?\b")),
-    ("solucion bucal", re.compile(r"\bpulverizacion\s+bucal\b|\bspray\s+bucal\b")),
+    ("polvo", re.compile(r"\bsobres?\b")),
     ("solucion", re.compile(r"\bsolucion\b")),
 )
 
 _STRENGTH_RE = re.compile(
-    r"\b(\d+(?:[.,]\d+)?)\s*(mg\s*/\s*(?:\d+\s*)?ml|mg/5\s*ml|mg/ml|mg|g|mcg|%|ml)\b",
+    r"\b(\d+(?:[.,]\d+)?)\s*(mg\s*/\s*(?:\d+\s*)?ml|mg/5\s*ml|mg/ml|mg|g|mcg|%|ml)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -111,7 +116,7 @@ _INTENT_PATTERNS: tuple[tuple[FieldType, re.Pattern[str]], ...] = (
     (
         "pregnancy",
         re.compile(
-            r"\bembaraz\w*\b|\bgestacion\w*\b|\blactancia\b|\bamamant\w*\b",
+            r"\bembaraz\w*\b|\bgesta(?:cion|nte)\w*\b|\blactancia\b|\bamamant\w*\b",
             re.IGNORECASE,
         ),
     ),
@@ -141,17 +146,32 @@ _PEDIATRIC_RE = re.compile(
 
 _ADULT_RE = re.compile(r"\badultos?\b|\badolescentes?\b", re.IGNORECASE)
 
-_SECONDARY_HINT_TERMS: tuple[str, ...] = (
-    "cafeina",
-    "ibuprofeno",
-    "paracetamol",
-    "acido acetilsalicilico",
-    "fenilefrina",
-    "guaifenesina",
-    "butilbromuro",
-    "lidocaina",
-    "dextran",
+# Words that only name the salt or hydrate of an ingredient. "diclofenaco" may match a
+# "diclofenaco sodico" card, but "acido" alone never identifies "acido acetilsalicilico".
+_SALT_WORDS = frozenset(
+    "sodico sodica potasico potasica calcico magnesico dietilamina dietilamonio epolamina resinato lisina arginina "
+    "clorhidrato bromhidrato maleato citrato tartrato fosfato sulfato monohidrato trihidrato".split()
 )
+
+# A card answers one stored fact, so it may only answer a question it understands completely.
+# Any word outside this list and the card's own name (an age, "gestantes", "insuficiencia
+# hepatica", another medicine) can change the correct dose, and sends the question to RAG.
+_CARD_QUESTION_WORDS = frozenset(
+    "a al ante como con cual cuales cuando cuanta cuanto de del durante e el en es esta la las le lo los "
+    "me mi no o para por puede pueden puedo que quien quienes se si son su un una y "
+    "debe deben debo tomar tomarse usar usarse utilizar administrar contiene tiene "
+    "hola gracias favor dime indica saber quiero quisiera "
+    "medicamento medicina producto presentacion concentracion "
+    "dosis maxima maximo diaria diario dia 24 horas limite "
+    "principio ingrediente componente activo composicion cualitativa "
+    "contraindicacion contraindicaciones contraindicado "
+    "adulto adultos "
+    "tableta tabletas comprimido comprimidos pastilla pastillas recubierta recubiertas recubierto recubiertos "
+    "capsula capsulas blanda blandas suspension solucion oral gotas jarabe gel crema pomada parche "
+    "transdermico polvo sobre sobres".split()
+)
+_PREGNANCY_QUESTION_WORDS = frozenset("embarazo embarazada gestacion gestante gestantes lactancia amamantar".split())
+_PEDIATRIC_QUESTION_WORDS = frozenset("nino nina ninos ninas bebe bebes pediatrico pediatrica pediatricos".split())
 
 
 def normalize_text(value: str | None) -> str:
@@ -189,6 +209,31 @@ def normalize_formulation(value: str | None) -> str:
         if pattern.search(norm):
             return canonical
     return norm
+
+
+def base_ingredient(primary: str) -> str | None:
+    """Return the base name of a normalized ingredient whose other words only name its salt."""
+    base, *rest = re.findall(r"[a-z0-9]+", primary) or [""]
+    return base if len(base) >= 5 and rest and set(rest) <= _SALT_WORDS else None
+
+
+def contains_strength(text_value: str, strength: str) -> bool:
+    """Find a normalized strength in text without matching inside another ("40mg" in "240 mg")."""
+    compact = re.sub(r"\s+", "", normalize_text(text_value)).replace(",", ".")
+    return bool(re.search(rf"(?<![\d.]){re.escape(strength)}(?!/)", compact))
+
+
+def format_value_with_unit(value: str, unit: str) -> str:
+    """Show the unit when the value lacks it, and never drop a per-weight unit such as mg/kg/día."""
+    if not unit or unit.lower() in value.lower():
+        return value
+    if "/kg" in unit.lower().replace(" ", "") and "/kg" not in value.lower().replace(" ", ""):
+        amount_unit = unit.split("/")[0].strip()
+        stem = re.sub(rf"\s*\b{re.escape(amount_unit)}$", "", value, flags=re.IGNORECASE)
+        return f"{stem} {unit}" if re.fullmatch(r"[\d\s.,–-]+", stem) else f"{value} ({unit})"
+    if re.search(r"\b(?:mg|g|ml|mcg|gotas|tabletas|capsulas)\b|/d[ií]a|\b24\s*horas?\b", value, re.IGNORECASE):
+        return value
+    return f"{value} {unit}".strip()
 
 
 def slugify_product_key(display_name: str) -> str:
@@ -759,8 +804,9 @@ class MedicineCardStore:
 
         matches = _resolve_matching_cards(question, live_cards)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        requested_pop = detect_query_population(question, intent)
 
-        if not matches:
+        if not matches or not _cards_cover_question(question, matches, intent, requested_pop):
             return MedicineCardLookupResult(
                 status="not_eligible",
                 intent=intent,
@@ -785,7 +831,6 @@ class MedicineCardStore:
             )
 
         card = matches[0]
-        requested_pop = detect_query_population(question, intent)
         selected_field = self._select_reviewed_field(int(card["id"]), intent, requested_pop)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -877,8 +922,9 @@ class MedicineCardStore:
         if requested_pop and requested_pop in by_pop:
             return by_pop[requested_pop]
 
+        # Pregnancy advice does not apply to breastfeeding, nor the reverse.
         if intent == "pregnancy":
-            return by_pop.get("embarazo") or by_pop.get("general") or by_pop.get("lactancia")
+            return by_pop.get("general")
 
         if intent == "max_daily_dose":
             return by_pop.get("adultos") or by_pop.get("general")
@@ -945,85 +991,85 @@ class MedicineCardStore:
         }
 
 
+def _card_text(card: dict[str, Any]) -> str:
+    secondaries = card.get("secondary_ingredients") or []
+    return normalize_text(
+        " ".join([str(card.get("active_ingredient") or ""), *map(str, secondaries), str(card.get("display_name") or "")])
+    )
+
+
+def _card_ingredients(card: dict[str, Any]) -> frozenset[str]:
+    return find_ingredients(_card_text(card))
+
+
+def _card_strengths(card: dict[str, Any]) -> set[str]:
+    return set(extract_query_strengths(f"{card.get('strength') or ''} {card.get('display_name') or ''}"))
+
+
+def _cards_cover_question(
+    question: str,
+    cards: list[dict[str, Any]],
+    intent: FieldType,
+    requested_pop: PopulationScope | None,
+) -> bool:
+    """True when every word of the question is explained by the matched cards or the intent."""
+    known = set(_CARD_QUESTION_WORDS)
+    if intent == "pregnancy":
+        known |= _PREGNANCY_QUESTION_WORDS
+    if requested_pop == "pediatrico":
+        known |= _PEDIATRIC_QUESTION_WORDS
+    for card in cards:
+        known |= set(re.findall(r"[a-z0-9]+", _card_text(card)))
+    asked = _STRENGTH_RE.sub(" ", _expand_synonyms(question))
+    return set(re.findall(r"[a-z0-9]+", asked)) <= known
+
+
+def _expand_synonyms(question: str) -> str:
+    expanded = normalize_text(question)
+    for alias, canonical in _INGREDIENT_SYNONYMS.items():
+        if canonical not in expanded:
+            expanded = re.sub(rf"\b{re.escape(alias)}\b", canonical, expanded)
+    return expanded
+
+
 def _resolve_matching_cards(question: str, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Deterministically resolve product + presentation without cross-contaminating combos or strengths."""
-    q_norm = normalize_text(question)
-    # Apply synonym expansion onto normalized question text.
-    q_expanded = q_norm
-    for alias, canonical in _INGREDIENT_SYNONYMS.items():
-        q_expanded = re.sub(rf"\b{re.escape(alias)}\b", canonical, q_expanded)
-
+    q_expanded = _expand_synonyms(question)
     q_strengths = extract_query_strengths(q_expanded)
     q_form = extract_query_formulation(q_expanded)
+    q_words = set(re.findall(r"[a-z0-9]+", q_expanded))
 
-    # 1. Match active ingredient (using token boundary on primary active ingredient).
+    # 1. Match the active ingredient by its full name, or by its base name when only the salt is missing.
     ingredient_matches: list[dict[str, Any]] = []
     for card in cards:
         primary = normalize_ingredient(card.get("active_ingredient"))
         if not primary:
             continue
-        # Match either full primary ingredient or its root word (e.g. "diclofenaco" for "diclofenaco sodico").
-        primary_root = primary.split()[0]
         if re.search(rf"\b{re.escape(primary)}\b", q_expanded):
             ingredient_matches.append(card)
-        elif len(primary_root) >= 5 and re.search(rf"\b{re.escape(primary_root)}\b", q_expanded):
+            continue
+        base = base_ingredient(primary)
+        if base and base in q_words:
             # If the user explicitly named a DIFFERENT salt (e.g. "dietilamina" vs "sodico"), don't match.
-            other_tokens = [tok for tok in primary.split()[1:] if len(tok) >= 4]
-            if not other_tokens or all(tok not in q_expanded for tok in ("sodico", "dietilamina", "epolamina")) or any(
-                tok in q_expanded for tok in other_tokens
-            ):
+            asked_salts = q_words & _SALT_WORDS
+            if not asked_salts or asked_salts & set(primary.split()):
                 ingredient_matches.append(card)
+
+    # 2. Enforce combination vs single-ingredient isolation: never answer about a combination from
+    # a card that lacks one of its ingredients, nor about one ingredient from a combination card.
+    asked_ingredients = find_ingredients(q_expanded)
+    if len(asked_ingredients) >= 2:
+        ingredient_matches = [c for c in ingredient_matches if asked_ingredients <= _card_ingredients(c)]
+    else:
+        ingredient_matches = [c for c in ingredient_matches if not c.get("is_combination")]
+
+    # 3. Narrow by explicit strength (e.g. "500 mg" or "100 mg/ml"). A strength that is not among
+    # our reviewed cards leaves no match, and the question falls back to RAG.
+    if q_strengths:
+        ingredient_matches = [c for c in ingredient_matches if set(q_strengths) <= _card_strengths(c)]
 
     if not ingredient_matches:
         return []
-
-    # 2. Enforce combination vs single-ingredient isolation.
-    mentioned_secondaries = [
-        term for term in _SECONDARY_HINT_TERMS if re.search(rf"\b{re.escape(term)}\b", q_expanded)
-    ]
-    if len(mentioned_secondaries) >= 2:
-        combo_matches = [
-            c
-            for c in ingredient_matches
-            if c.get("is_combination")
-            and all(
-                term in normalize_text(
-                    " ".join(
-                        [
-                            str(c.get("active_ingredient") or ""),
-                            *(str(s) for s in (c.get("secondary_ingredients") or [])),
-                            str(c.get("display_name") or ""),
-                        ]
-                    )
-                )
-                for term in mentioned_secondaries
-            )
-        ]
-        if combo_matches:
-            ingredient_matches = combo_matches
-    else:
-        single_matches = [c for c in ingredient_matches if not c.get("is_combination")]
-        if single_matches:
-            ingredient_matches = single_matches
-
-    # 3. Narrow by explicit strength if user specified one (e.g. "500 mg" or "100 mg/ml").
-    if q_strengths:
-        strength_matches = []
-        for card in ingredient_matches:
-            card_strength = normalize_strength(card.get("strength"))
-            card_name_norm = normalize_text(card.get("display_name")).replace(",", ".")
-            if any(
-                s == card_strength
-                or s in card_strength
-                or s in re.sub(r"\s+", "", card_name_norm)
-                for s in q_strengths
-            ):
-                strength_matches.append(card)
-        if strength_matches:
-            ingredient_matches = strength_matches
-        else:
-            # User asked for a specific strength that is not among our reviewed cards -> fall back to RAG!
-            return []
 
     # 4. Narrow by explicit formulation if user specified one (e.g. "tableta", "solucion oral", "gel").
     if q_form:
@@ -1104,16 +1150,9 @@ def _format_card_answer(
     unit = str(field_row.get("unit") or "").strip()
     qualifier = str(field_row.get("qualifier") or "").strip()
 
-    value_display = value
-    has_embedded_unit = bool(
-        re.search(r"\b(?:mg|g|ml|mcg|gotas|tabletas|capsulas)\b|/d[ií]a|\b24\s*horas?\b", value, re.IGNORECASE)
-    )
-    if unit and not has_embedded_unit and unit.lower() not in value.lower():
-        value_display = f"{value} {unit}".strip()
-
     lines = [
         f"**{card['display_name']} — {title}{pop_suffix}:**",
-        f"{value_display} [S1]",
+        f"{format_value_with_unit(value, unit)} [S1]",
     ]
     if qualifier:
         lines.append(f"\n**Consideraciones y límites:** {qualifier} [S1]")

@@ -32,6 +32,7 @@ export type AnswerTrustStatus =
 export function getAnswerTrustStatus(
   citationCount: number,
   verification: CitationVerificationState | undefined,
+  uncoveredCitedCount = 0,
 ): AnswerTrustStatus {
   if (citationCount === 0) return { kind: "no-sources" };
   if (!verification || verification.status === "loading") {
@@ -45,8 +46,9 @@ export function getAnswerTrustStatus(
   if (report.flagged_count > 0) {
     return { kind: "flagged", flagged: report.flagged_count, total };
   }
-  if (report.unchecked_count > 0) {
-    return { kind: "partial", unchecked: report.unchecked_count, total };
+  const unchecked = report.unchecked_count + uncoveredCitedCount;
+  if (unchecked > 0) {
+    return { kind: "partial", unchecked, total };
   }
   return { kind: "verified", total };
 }
@@ -89,4 +91,34 @@ export function annotateFlaggedMarkers(
     );
     return hit ? `[${label}!${hit.index}]` : marker;
   });
+}
+
+export interface UncoveredText {
+  /** Lines or parts of lines with real content that no claim in the report covers. */
+  segments: string[];
+  /** How many of those carry a citation, so readers would take them as checked. */
+  citedCount: number;
+}
+
+/**
+ * Finds answer text that the verification report does not cover. The verifier skips
+ * headings, short items and some advice, and that text must still reach the reader.
+ * Offsets come from Python, so they count code points of the trimmed answer.
+ */
+export function findUncoveredText(
+  text: string,
+  claims: ReadonlyArray<Pick<CitationClaimVerdict, "start" | "end">>,
+): UncoveredText {
+  const chars = Array.from(text.trim());
+  for (const { start, end } of claims) {
+    for (let i = start; i < Math.min(end, chars.length); i += 1) {
+      if (chars[i] !== "\n") chars[i] = "\0";
+    }
+  }
+  const segments = chars
+    .join("")
+    .split(/[\0\n]+/)
+    .map((segment) => segment.replace(/^\s*[-*•]\s+/, "").trim())
+    .filter(Boolean);
+  return { segments, citedCount: segments.filter((segment) => /\[S\d+\]/.test(segment)).length };
 }

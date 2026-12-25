@@ -27,12 +27,15 @@ from app.services.medicine_card_extractor import (
     ExtractedFieldCandidate,
     _anchor_field_to_chunk,
     _select_extraction_chunks,
+    is_value_in_document,
 )
 from app.services.medicine_card_store import (
     MedicineCardStore,
     _resolve_matching_cards,
+    contains_strength,
     extract_query_formulation,
     extract_query_strengths,
+    format_value_with_unit,
     normalize_formulation,
     normalize_ingredient,
     normalize_strength,
@@ -307,11 +310,10 @@ def _match_published_documents(
 
         score = 10
         if q_strengths:
-            compact_doc = re.sub(r"\s+", "", doc_norm)
             matched_strength = False
             for s in q_strengths:
                 num_match = re.match(r"(\d+(?:\.\d+)?)", s)
-                if s in compact_doc or (
+                if contains_strength(doc_norm, s) or (
                     num_match and re.search(rf"\b{re.escape(num_match.group(1))}\b", doc_norm)
                 ):
                     matched_strength = True
@@ -673,10 +675,7 @@ class MedicineComparisonService:
             if picked is not None:
                 val = str(picked.get("value_text") or "").strip()
                 unit = str(picked.get("unit") or "").strip()
-                has_unit = bool(re.search(r"\b(?:mg|g|ml|mcg|gotas|tabletas)\b|/d[ií]a|\b24\s*horas?\b", val, re.IGNORECASE))
-                if unit and not has_unit and unit.lower() not in val.lower():
-                    val = f"{val} {unit}".strip()
-                cells[ft] = self._field_to_raw_cell(card, picked, value_override=val)
+                cells[ft] = self._field_to_raw_cell(card, picked, value_override=format_value_with_unit(val, unit))
             elif ft in conflicting_by_type:
                 cells[ft] = {
                     "status": "conflicting",
@@ -812,6 +811,12 @@ class MedicineComparisonService:
                 cells[field_key] = {
                     "status": "unavailable",
                     "reason": raw_cell.reason or "No especificado en los fragmentos recuperados del inserto.",
+                }
+                continue
+            if not is_value_in_document(raw_cell.value, all_chunks):
+                cells[field_key] = {
+                    "status": "unavailable",
+                    "reason": "El valor extraído no aparece en el inserto oficial; consulta el documento.",
                 }
                 continue
 

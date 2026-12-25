@@ -18,6 +18,8 @@ from sqlalchemy.engine import Engine
 from app.schemas.chat_events import ModelUsage
 from app.services.medicine_card_store import (
     MedicineCardStore,
+    base_ingredient,
+    contains_strength,
     extract_query_formulation,
     extract_query_strengths,
     normalize_formulation,
@@ -246,7 +248,7 @@ def match_extracted_package(
     is_query_combo = len(secondaries) > 0
 
     scored: list[PackageCandidateMatch] = []
-    primary_root = primary_raw.split()[0] if primary_raw else ""
+    primary_root = base_ingredient(primary_raw)
 
     for item in catalog:
         reasons: list[str] = []
@@ -278,7 +280,7 @@ def match_extracted_package(
                 score += 45.0
                 ingredient_matched = True
                 reasons.append(f"Principio activo: {primary_raw}")
-            elif len(primary_root) >= 5 and re.search(rf"\b{re.escape(primary_root)}\b", item_all_text):
+            elif primary_root and re.search(rf"\b{re.escape(primary_root)}\b", item_all_text):
                 # Prevent cross-salt mismatch when the photo specifies a different salt (e.g. sodico vs dietilamina).
                 photo_salt = [t for t in primary_raw.split()[1:] if t in ("sodico", "dietilamina", "epolamina")]
                 if photo_salt and not any(s in item_all_text for s in photo_salt):
@@ -309,18 +311,17 @@ def match_extracted_package(
         # 3. Strength matching (distinguishes near-identical strengths like 40 mg vs 80 mg vs 240 mg).
         item_strength_raw = str(item.get("strength") or "")
         item_strength = normalize_strength(item_strength_raw) if item_strength_raw else ""
-        item_compact = re.sub(r"\s+", "", item_all_text)
         if q_strength:
             if item_strength and q_strength == item_strength:
                 score += 26.0
                 reasons.append(f"Concentración exacta: {extracted.strength}")
-            elif q_strength in item_compact:
+            elif contains_strength(item_all_text, q_strength):
                 score += 22.0
                 reasons.append(f"Concentración: {extracted.strength}")
             elif q_strength_num and re.search(rf"\b{re.escape(q_strength_num)}\b", item_all_text):
                 score += 18.0
                 reasons.append(f"Concentración numérica: {q_strength_num}")
-            elif item_strength:
+            elif item_strength or extract_query_strengths(item_all_text):
                 # Explicit conflicting strength (e.g. photo says 80 mg, doc is 40 mg).
                 score -= 20.0
 

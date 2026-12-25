@@ -156,3 +156,18 @@ def test_normalize_table_matrix_preserves_headerless_meddra_first_row():
     assert len(rows) == 2
     assert rows[0][0] == "Trastornos del sistema inmunológico"
     assert rows[1][0] == "Trastornos del sistema inmunológico"
+
+
+def test_normalize_table_matrix_keeps_doses_beside_a_merged_cell_apart():
+    raw = [
+        ["Peso", "Dosis por toma", "Frecuencia"],
+        ["5 kg", "2 ml", "Cada 6 horas"],
+        ["10 kg", "4 ml", None],
+        ["20 kg", "8 ml", None],
+    ]
+    _, rows, _, _ = normalize_table_matrix(raw)
+    assert rows == (
+        ("5 kg", "2 ml", "Cada 6 horas"),
+        ("10 kg", "4 ml", "Cada 6 horas"),
+        ("20 kg", "8 ml", "Cada 6 horas"),
+    )
