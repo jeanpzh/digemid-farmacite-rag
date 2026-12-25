@@ -63,7 +63,7 @@ def test_disabled_voice(api):
 def test_transcribe_validates_and_does_not_persist_audio(api, caplog, tmp_path, monkeypatch):
     client, service = api
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     headers = {"Content-Type": "audio/wav"}
     assert client.post("/voice/transcribe", content=wav()).status_code == 415
     for malformed in [b"", wav()[:-2], wav(channels=2), wav(rate=44100), b"not wav" * 12]:

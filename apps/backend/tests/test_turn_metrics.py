@@ -1,4 +1,4 @@
-"""Contract for app.services.turn_metrics (feature #12). These fail until you implement it."""
+"""Contract for app.services.turn_metrics (feature #12)."""
 
 import time
 

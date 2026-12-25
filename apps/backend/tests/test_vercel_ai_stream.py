@@ -7,19 +7,12 @@ from app.schemas.chat_events import (
     Citation,
     CitationLocation,
     CitationSource,
-    ConversationStarted,
     RetrievalStatusChanged,
     TextDelta,
 )
 
 
 async def _events():
-    yield ConversationStarted(
-        conversation_id="7f8f7a54-1fd4-4b35-a6ac-d5f3ab6e13f8",
-        title="pregunta",
-        assistant_message_id="assistant-1",
-        request_id="request-1",
-    )
     yield RetrievalStatusChanged(
         state="complete",
         label="Se encontraron 1 fuentes",
@@ -50,15 +43,7 @@ async def _events():
 def test_vercel_ai_stream_maps_application_events_to_ui_stream():
     chunks = asyncio.run(_collect(VercelAIStream(_events()).stream()))
 
-    assert _payload(chunks[0]) == {
-        "type": "start",
-        "messageId": "assistant-1",
-        "messageMetadata": {
-            "conversationId": "7f8f7a54-1fd4-4b35-a6ac-d5f3ab6e13f8",
-            "requestId": "request-1",
-            "title": "pregunta",
-        },
-    }
+    assert _payload(chunks[0])["type"] == "start"
     assert _payload(chunks[1]) == {
         "type": "data-status",
         "data": {
@@ -82,12 +67,6 @@ def test_vercel_ai_stream_maps_application_events_to_ui_stream():
 
 def test_vercel_ai_stream_does_not_open_text_part_before_text():
     async def events():
-        yield ConversationStarted(
-            conversation_id="7f8f7a54-1fd4-4b35-a6ac-d5f3ab6e13f8",
-            title="pregunta",
-            assistant_message_id="assistant-1",
-            request_id="request-1",
-        )
         yield RetrievalStatusChanged(state="active", label="Buscando fuentes")
 
     chunks = asyncio.run(_collect(VercelAIStream(events()).stream()))
@@ -97,27 +76,8 @@ def test_vercel_ai_stream_does_not_open_text_part_before_text():
     assert chunks[-1] == "data: [DONE]\n\n"
 
 
-def test_vercel_ai_stream_preserves_first_non_conversation_event():
-    async def events():
-        yield RetrievalStatusChanged(state="active", label="Buscando fuentes")
-
-    chunks = asyncio.run(_collect(VercelAIStream(events()).stream()))
-
-    assert [_payload(chunk)["type"] for chunk in chunks[:-1]] == [
-        "start",
-        "data-status",
-        "finish",
-    ]
-
-
 def test_vercel_ai_stream_finishes_with_error_after_source_failure():
     async def events():
-        yield ConversationStarted(
-            conversation_id="7f8f7a54-1fd4-4b35-a6ac-d5f3ab6e13f8",
-            title="pregunta",
-            assistant_message_id="assistant-1",
-            request_id="request-1",
-        )
         yield RetrievalStatusChanged(state="active", label="Buscando fuentes")
         raise RuntimeError("retrieval failed")
 

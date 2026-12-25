@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.infraestructure.llm import create_judge_model
+from app.services.golden_evaluation import _percentile
 from app.services.citation_verifier import CitationPassage, CitationVerifier
 from app.settings import settings
 
@@ -25,14 +26,6 @@ _UNSUPPORTED_VERDICTS = {
     "missing_citation",
     "unknown_citation",
 }
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
 
 
 async def run_citation_benchmark(

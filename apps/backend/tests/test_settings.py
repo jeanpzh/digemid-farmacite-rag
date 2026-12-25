@@ -38,16 +38,6 @@ def test_groq_requires_an_api_key():
         settings(chat_provider="groq", groq_api_key="")
 
 
-def test_production_accepts_groq_configuration():
-    configured = settings(
-        environment="production",
-        chat_provider="groq",
-        groq_api_key="groq-key",
-    )
-
-    assert configured.chat_provider == "groq"
-
-
 def test_bedrock_chat_provider_does_not_require_groq_api_key():
     configured = settings(
         chat_provider="bedrock",

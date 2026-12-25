@@ -2,8 +2,10 @@ import asyncio
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import and_
 
 from app.dependencies.document_files import get_document_file_service
+from app.models.document import Document
 from app.routers.documents import router
 from app.services.document_files import DocumentFileService
 from app.services.document_files import DocumentNotFoundError
@@ -40,7 +42,13 @@ class FakeConnection:
     def __exit__(self, *_):
         return None
 
-    def execute(self, _statement):
+    def execute(self, statement):
+        expected = and_(
+            Document.id == 42,
+            Document.doc_hash == "hash",
+            Document.collection == "digemid",
+        )
+        assert statement.whereclause.compare(expected)
         return FakeResult(self.row)
 
 
@@ -86,6 +94,7 @@ def create_client(service: FakeDocumentFileService) -> TestClient:
 def test_document_file_service_creates_signed_url_for_storage_key():
     storage = FakeStorageClient()
     service = DocumentFileService(
+        collection="digemid",
         metadata_engine=FakeEngine({"storage_key": "digemid/hash.pdf"}),
         storage_client_factory=lambda: storage,
     )

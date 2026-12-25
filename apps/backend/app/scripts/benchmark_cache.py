@@ -15,6 +15,7 @@ from sqlalchemy import text
 from app.db import engine
 from app.infraestructure.embeddings import create_embedding_service
 from app.schemas.chat_events import Citation, CitationLocation, CitationSource
+from app.services.golden_evaluation import _percentile
 from app.services.semantic_cache import SemanticAnswerCache, invalidate_collection_cache
 
 DEFAULT_CACHE_BENCHMARK_PATH = (
@@ -22,14 +23,6 @@ DEFAULT_CACHE_BENCHMARK_PATH = (
     / "evals"
     / "digemid_semantic_cache_benchmark.json"
 )
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
 
 
 async def run_cache_benchmark(

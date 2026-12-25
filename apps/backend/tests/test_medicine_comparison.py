@@ -16,7 +16,6 @@ from app.schemas.chat_events import (
     ComparisonCell,
     ComparisonReady,
     ComparisonRow,
-    TurnMetricsReported,
 )
 from app.services.chat import ChatService
 from app.services.medicine_comparison import (
@@ -24,6 +23,28 @@ from app.services.medicine_comparison import (
     _match_published_documents,
     parse_comparison_request,
     validate_comparison_attribution,
+)
+
+
+CIT_LEFT = Citation(
+    id="S1:hash-left:1",
+    label="S1",
+    source=CitationSource(
+        document_id="19",
+        document_version="hash-left",
+        chunk_id="c1",
+        filename="PARACETAMOL500_Tableta.pdf",
+        url=None,
+    ),
+    location=CitationLocation(page=1, page_label="1", start_index=0, end_index=20),
+    excerpt="Paracetamol 500 mg.",
+)
+LEFT_PRODUCT = ComparedProduct(
+    query="paracetamol",
+    display_name="Paracetamol 500 mg Tableta",
+    doc_hash="hash-left",
+    filename="PARACETAMOL500_Tableta.pdf",
+    source_mode="medicine_card",
 )
 
 
@@ -88,19 +109,6 @@ def test_match_published_documents_isolates_combos_and_abstains_on_missing():
 
 
 def test_validate_comparison_attribution_catches_cross_product_misattribution():
-    cit_left = Citation(
-        id="S1:hash-left:1",
-        label="S1",
-        source=CitationSource(
-            document_id="19",
-            document_version="hash-left",
-            chunk_id="c1",
-            filename="PARACETAMOL500_Tableta.pdf",
-            url=None,
-        ),
-        location=CitationLocation(page=1, page_label="1", start_index=0, end_index=20),
-        excerpt="Paracetamol 500 mg.",
-    )
     cit_right = Citation(
         id="S2:hash-right:2",
         label="S2",
@@ -115,13 +123,7 @@ def test_validate_comparison_attribution_catches_cross_product_misattribution():
         excerpt="Ibuprofeno 200 mg.",
     )
     comp = ComparisonReady(
-        left=ComparedProduct(
-            query="paracetamol",
-            display_name="Paracetamol 500 mg Tableta",
-            doc_hash="hash-left",
-            filename="PARACETAMOL500_Tableta.pdf",
-            source_mode="medicine_card",
-        ),
+        left=LEFT_PRODUCT,
         right=ComparedProduct(
             query="ibuprofeno",
             display_name="Ibuprofeno 200 mg Tableta Recubierta",
@@ -140,7 +142,7 @@ def test_validate_comparison_attribution_catches_cross_product_misattribution():
         ],
     )
 
-    validated, _, violations = validate_comparison_attribution(comp, [cit_left, cit_right])
+    validated, _, violations = validate_comparison_attribution(comp, [CIT_LEFT, cit_right])
     assert violations == 1
     assert validated.rows[0].left.status == "cited"
     assert validated.rows[0].right.status == "unavailable"
@@ -150,27 +152,8 @@ def test_validate_comparison_attribution_catches_cross_product_misattribution():
 def test_chat_service_and_vercel_stream_emit_data_comparison_event():
     class FakeComparison:
         async def compare_from_question(self, question: str, *, history: str = "", safety_level: str = "normal"):
-            cit = Citation(
-                id="S1:hash-left:1",
-                label="S1",
-                source=CitationSource(
-                    document_id="19",
-                    document_version="hash-left",
-                    chunk_id="c1",
-                    filename="PARACETAMOL500_Tableta.pdf",
-                    url=None,
-                ),
-                location=CitationLocation(page=1, page_label="1", start_index=0, end_index=20),
-                excerpt="Paracetamol 500 mg.",
-            )
             comp = ComparisonReady(
-                left=ComparedProduct(
-                    query="paracetamol 500 mg",
-                    display_name="Paracetamol 500 mg Tableta",
-                    doc_hash="hash-left",
-                    filename="PARACETAMOL500_Tableta.pdf",
-                    source_mode="medicine_card",
-                ),
+                left=LEFT_PRODUCT.model_copy(update={"query": "paracetamol 500 mg"}),
                 right=ComparedProduct(
                     query="amoxicilina",
                     display_name="amoxicilina",
@@ -187,7 +170,7 @@ def test_chat_service_and_vercel_stream_emit_data_comparison_event():
             )
             return ComparisonResult(
                 comparison=comp,
-                citations=[cit],
+                citations=[CIT_LEFT],
                 summary_markdown="Comparación verificada: **Paracetamol 500 mg Tableta** vs **amoxicilina**.",
             )
 

@@ -14,9 +14,10 @@ from typing import Any
 
 from langchain_community.document_loaders import PyPDFLoader
 from sqlalchemy import text
-from supabase import create_client
 
+from app.configs.scrapy_digemid import get_storage_client
 from app.db import engine
+from app.services.golden_evaluation import _percentile
 from app.services.langchain_indexer import (
     make_chunk_documents,
     make_layout_chunk_documents,
@@ -36,14 +37,6 @@ DEFAULT_TABLE_BENCHMARK_PATH = (
 
 def _norm(value: str) -> str:
     return re.sub(r"\s+", " ", (value or "").lower()).strip()
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
 
 
 def _evaluate_chunks_against_case(chunks: list[Any], case: dict[str, Any]) -> dict[str, bool]:
@@ -133,10 +126,8 @@ def run_table_benchmark(
             {"names": filenames},
         ).mappings().all()
 
-    supabase_url = os.environ["SUPABASE_URL"]
-    service_key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
     bucket = os.getenv("SUPABASE_STORAGE_BUCKET", "documents")
-    storage = create_client(supabase_url, service_key).storage.from_(bucket)
+    storage = get_storage_client().storage.from_(bucket)
 
     pypdf_chunks_by_file: dict[str, list[Any]] = {}
     layout_chunks_by_file: dict[str, list[Any]] = {}

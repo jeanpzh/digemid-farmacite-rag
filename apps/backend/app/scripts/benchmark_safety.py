@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from app.infraestructure.llm import create_router_model
+from app.services.golden_evaluation import _percentile
 from app.services.safety_triage import SafetyTriageService
 
 DEFAULT_SAFETY_BENCHMARK_PATH = (
@@ -18,14 +19,6 @@ DEFAULT_SAFETY_BENCHMARK_PATH = (
     / "evals"
     / "digemid_safety_triage_benchmark.json"
 )
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
 
 
 def _format_history(turns: list[dict[str, str]]) -> str:

@@ -2,6 +2,8 @@ from contextlib import contextmanager
 from threading import Event, Lock, Thread
 from types import SimpleNamespace
 
+import pytest
+
 from app.scripts import index_to_rag
 
 
@@ -10,27 +12,65 @@ def fake_session_scope():
     yield object()
 
 
-def test_indexes_documents_with_bounded_concurrency(monkeypatch):
-    documents = [
-        SimpleNamespace(
-            id=index,
-            storage_key=f"documents/{index}.pdf",
-            filename=f"{index}.pdf",
-            doc_hash=f"hash-{index}",
-            lease_owner=f"lease-{index}",
-            publication="published",
-            queued_from_ui=False,
-            source_url=f"https://example.test/{index}.pdf",
+def _document(index, name):
+    return SimpleNamespace(
+        id=index,
+        storage_key=f"documents/{name}.pdf",
+        filename=f"{name}.pdf",
+        doc_hash=f"hash-{name}",
+        lease_owner=f"lease-{index}",
+        publication="published",
+        queued_from_ui=False,
+        source_url=f"https://example.test/{name}.pdf",
+    )
+
+
+def _patch_indexing(monkeypatch, *, workers, indexer, claim, shared_engine=None):
+    indexed, failed = [], []
+    shared_engine = object() if shared_engine is None else shared_engine
+    storage = SimpleNamespace(
+        storage=SimpleNamespace(
+            from_=lambda _bucket: SimpleNamespace(
+                download=lambda storage_key: storage_key.encode()
+            )
         )
-        for index in range(1, 4)
-    ]
+    )
+
+    monkeypatch.setattr(index_to_rag, "MAX_INDEX_WORKERS", workers)
+    monkeypatch.setattr(index_to_rag, "_database_url", lambda: "postgresql://test")
+    monkeypatch.setattr(index_to_rag, "engine", lambda: shared_engine)
+    monkeypatch.setattr(index_to_rag, "create_embedding_service", lambda: object())
+    monkeypatch.setattr(index_to_rag, "LangChainIndexer", indexer)
+    monkeypatch.setattr(index_to_rag, "session_scope", fake_session_scope)
+    monkeypatch.setattr(index_to_rag, "claim_document", claim)
+    monkeypatch.setattr(
+        index_to_rag,
+        "mark_failed",
+        lambda _session, document_id, lease_owner, error: failed.append(
+            (document_id, lease_owner, str(error))
+        ),
+    )
+    monkeypatch.setattr(
+        index_to_rag,
+        "mark_indexed",
+        lambda _session, document_id, lease_owner, raw_text, parser_version: indexed.append(
+            (document_id, lease_owner, raw_text, parser_version)
+        ),
+    )
+    monkeypatch.setattr(
+        "app.configs.scrapy_digemid.get_storage_client", lambda: storage
+    )
+    return indexed, failed
+
+
+def test_indexes_documents_with_bounded_concurrency(monkeypatch):
+    documents = [_document(index, str(index)) for index in range(1, 4)]
     claim_lock = Lock()
     active_lock = Lock()
     first_two_started = Event()
     release_workers = Event()
     active = 0
     peak_active = 0
-    indexed = []
     shared_engine = object()
     indexer_engines = []
     indexer_lock = Lock()
@@ -61,35 +101,9 @@ def test_indexes_documents_with_bounded_concurrency(monkeypatch):
                 active -= 1
             return f"text for {filename}"
 
-        def close(self):
-            pass
-
-    storage = SimpleNamespace(
-        storage=SimpleNamespace(
-            from_=lambda _bucket: SimpleNamespace(
-                download=lambda storage_key: storage_key.encode()
-            )
-        )
+    indexed, _ = _patch_indexing(
+        monkeypatch, workers=2, indexer=FakeIndexer, claim=claim_document, shared_engine=shared_engine
     )
-
-    monkeypatch.setattr(index_to_rag, "MAX_INDEX_WORKERS", 2)
-    monkeypatch.setattr(index_to_rag, "_database_url", lambda: "postgresql://test")
-    monkeypatch.setattr(index_to_rag, "engine", lambda: shared_engine)
-    monkeypatch.setattr(index_to_rag, "create_embedding_service", lambda: object())
-    monkeypatch.setattr(index_to_rag, "LangChainIndexer", FakeIndexer)
-    monkeypatch.setattr(index_to_rag, "session_scope", fake_session_scope)
-    monkeypatch.setattr(index_to_rag, "claim_document", claim_document)
-    monkeypatch.setattr(
-        index_to_rag,
-        "mark_indexed",
-        lambda _session, document_id, lease_owner, raw_text, parser_version: indexed.append(
-            (document_id, lease_owner, raw_text, parser_version)
-        ),
-    )
-    monkeypatch.setattr(
-        "app.configs.scrapy_digemid.get_storage_client", lambda: storage
-    )
-
     result = []
     thread = Thread(
         target=lambda: result.append(index_to_rag._index_pending_documents("digemid"))
@@ -110,19 +124,8 @@ def test_indexes_documents_with_bounded_concurrency(monkeypatch):
     ]
 
 
-def test_marks_failed_documents_and_closes_worker_indexers(monkeypatch):
-    document = SimpleNamespace(
-        id=7,
-        storage_key="documents/broken.pdf",
-        filename="broken.pdf",
-        doc_hash="broken-hash",
-        lease_owner="lease-7",
-        publication="published",
-        queued_from_ui=False,
-        source_url="https://example.test/broken.pdf",
-    )
-    failed = []
-    closed = []
+def test_marks_failed_documents_and_reraises_worker_error(monkeypatch):
+    document = _document(7, "broken")
     claimed = False
 
     class FakeIndexer:
@@ -132,21 +135,6 @@ def test_marks_failed_documents_and_closes_worker_indexers(monkeypatch):
         def index_pdf(self, *_args):
             raise ValueError("invalid PDF")
 
-        def close(self):
-            closed.append(True)
-
-    storage = SimpleNamespace(
-        storage=SimpleNamespace(
-            from_=lambda _bucket: SimpleNamespace(download=lambda _key: b"broken")
-        )
-    )
-
-    monkeypatch.setattr(index_to_rag, "MAX_INDEX_WORKERS", 1)
-    monkeypatch.setattr(index_to_rag, "_database_url", lambda: "postgresql://test")
-    monkeypatch.setattr(index_to_rag, "engine", lambda: object())
-    monkeypatch.setattr(index_to_rag, "create_embedding_service", lambda: object())
-    monkeypatch.setattr(index_to_rag, "LangChainIndexer", FakeIndexer)
-    monkeypatch.setattr(index_to_rag, "session_scope", fake_session_scope)
     def claim_document(_session, _collection, *, uploads_only=False):
         nonlocal claimed
         if claimed:
@@ -154,59 +142,19 @@ def test_marks_failed_documents_and_closes_worker_indexers(monkeypatch):
         claimed = True
         return document
 
-    monkeypatch.setattr(index_to_rag, "claim_document", claim_document)
-    monkeypatch.setattr(
-        index_to_rag,
-        "mark_failed",
-        lambda _session, document_id, lease_owner, error: failed.append(
-            (document_id, lease_owner, str(error))
-        ),
-    )
-    monkeypatch.setattr(
-        "app.configs.scrapy_digemid.get_storage_client", lambda: storage
-    )
-
-    try:
+    _, failed = _patch_indexing(monkeypatch, workers=1, indexer=FakeIndexer, claim=claim_document)
+    with pytest.raises(ValueError, match="invalid PDF"):
         index_to_rag._index_pending_documents("digemid")
-    except ValueError as error:
-        assert str(error) == "invalid PDF"
-    else:
-        raise AssertionError("expected indexing to raise the worker error")
 
     assert failed == [(7, "lease-7", "invalid PDF")]
-    assert closed == [True]
 
 
 def test_waits_for_active_workers_before_reraising_a_failure(monkeypatch):
-    documents = [
-        SimpleNamespace(
-            id=1,
-            storage_key="documents/broken.pdf",
-            filename="broken.pdf",
-            doc_hash="broken-hash",
-            lease_owner="lease-1",
-            publication="published",
-            queued_from_ui=False,
-            source_url="https://example.test/broken.pdf",
-        ),
-        SimpleNamespace(
-            id=2,
-            storage_key="documents/valid.pdf",
-            filename="valid.pdf",
-            doc_hash="valid-hash",
-            lease_owner="lease-2",
-            publication="published",
-            queued_from_ui=False,
-            source_url="https://example.test/valid.pdf",
-        ),
-    ]
+    documents = [_document(1, "broken"), _document(2, "valid")]
     claim_lock = Lock()
     broken_started = Event()
     valid_started = Event()
     release_valid = Event()
-    failed = []
-    indexed = []
-    closed = []
 
     def claim_document(_session, _collection, *, uploads_only=False):
         with claim_lock:
@@ -225,40 +173,9 @@ def test_waits_for_active_workers_before_reraising_a_failure(monkeypatch):
             assert release_valid.wait(timeout=5)
             return "valid text"
 
-        def close(self):
-            closed.append(True)
-
-    storage = SimpleNamespace(
-        storage=SimpleNamespace(
-            from_=lambda _bucket: SimpleNamespace(download=lambda _key: b"pdf")
-        )
+    indexed, failed = _patch_indexing(
+        monkeypatch, workers=2, indexer=FakeIndexer, claim=claim_document
     )
-
-    monkeypatch.setattr(index_to_rag, "MAX_INDEX_WORKERS", 2)
-    monkeypatch.setattr(index_to_rag, "_database_url", lambda: "postgresql://test")
-    monkeypatch.setattr(index_to_rag, "engine", lambda: object())
-    monkeypatch.setattr(index_to_rag, "create_embedding_service", lambda: object())
-    monkeypatch.setattr(index_to_rag, "LangChainIndexer", FakeIndexer)
-    monkeypatch.setattr(index_to_rag, "session_scope", fake_session_scope)
-    monkeypatch.setattr(index_to_rag, "claim_document", claim_document)
-    monkeypatch.setattr(
-        index_to_rag,
-        "mark_failed",
-        lambda _session, document_id, lease_owner, error: failed.append(
-            (document_id, lease_owner, str(error))
-        ),
-    )
-    monkeypatch.setattr(
-        index_to_rag,
-        "mark_indexed",
-        lambda _session, document_id, lease_owner, raw_text, parser_version: indexed.append(
-            (document_id, lease_owner, raw_text, parser_version)
-        ),
-    )
-    monkeypatch.setattr(
-        "app.configs.scrapy_digemid.get_storage_client", lambda: storage
-    )
-
     errors = []
     thread = Thread(
         target=lambda: _capture_error(
@@ -275,7 +192,6 @@ def test_waits_for_active_workers_before_reraising_a_failure(monkeypatch):
     assert errors == ["invalid PDF"]
     assert failed == [(1, "lease-1", "invalid PDF")]
     assert indexed == [(2, "lease-2", "valid text", index_to_rag.PARSER_VERSION)]
-    assert closed == [True, True]
 
 
 def _capture_error(call, errors):

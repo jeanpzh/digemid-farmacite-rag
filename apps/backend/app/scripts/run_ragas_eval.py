@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import HumanMessage
-from langchain_postgres import PGEngine, PGVectorStore
 
-from app.db import _database_url, engine
+from app.db import engine, vector_engine
 from app.dependencies.chat import create_chat_service
 from app.infraestructure.embeddings import create_embedding_service
 from app.infraestructure.llm import create_judge_model, create_model, create_router_model
+from app.infraestructure.vector_store import create_vector_store
 from app.services.eval_store import EvalStore
 from app.services.feedback_store import FeedbackStore
 from app.services.golden_evaluation import (
@@ -68,19 +68,9 @@ async def run_evaluation(
     router_model = create_router_model()
     judge_model = create_judge_model()
 
-    pg_engine = PGEngine.from_connection_string(
-        url=_database_url(),
-        pool_size=settings.db_pool_max_size,
-        max_overflow=0,
-    )
+    pg_engine = vector_engine()
     try:
-        vector_store = await PGVectorStore.create(
-            engine=pg_engine,
-            embedding_service=embedding_service,
-            schema_name=settings.schema_name,
-            table_name=settings.table_name,
-            metadata_columns=list(settings.metadata_columns),
-        )
+        vector_store = create_vector_store(embedding_service, pg_engine)
         chat_service = create_chat_service(
             model=chat_model,
             router_model=router_model,

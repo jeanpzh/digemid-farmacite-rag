@@ -3,11 +3,9 @@
 from langchain_core.documents import Document as LangChainDocument
 
 from app.services.langchain_indexer import (
-    CHUNK_OVERLAP,
-    CHUNK_SIZE,
     LangChainIndexer,
-    SPLITTER,
     batch_items,
+    embedding_table,
     chunk_id,
     make_embedding_records,
     make_chunk_documents,
@@ -33,8 +31,6 @@ def test_langchain_splitter_preserves_page_metadata_and_is_deterministic():
     assert [chunk.id for chunk in first] == [
         chunk_id("digemid", "a" * 64, chunk) for chunk in first
     ]
-    assert CHUNK_SIZE == 1_000
-    assert CHUNK_OVERLAP == 150
 
 
 def test_chunk_ids_change_when_collection_or_document_changes():
@@ -136,14 +132,15 @@ def test_index_pdf_writes_all_chunks_in_database_batches(monkeypatch):
             return False
 
     connection = FakeConnection()
-    indexer = LangChainIndexer.__new__(LangChainIndexer)
-    indexer.db_engine = type(
+    db_engine = type(
         "FakeEngine", (), {"begin": lambda self: FakeTransaction(connection)}
     )()
-    indexer.embedding_service = type(
+    embedding_service = type(
         "FakeEmbeddings",
         (), {"embed_documents": lambda self, texts: [[0.0] * 1024 for _ in texts]},
     )()
+
+    indexer = LangChainIndexer("", embedding_service, db_engine=db_engine)
 
     monkeypatch.setattr(
         "app.services.langchain_indexer.PyPDFLoader",
@@ -156,3 +153,10 @@ def test_index_pdf_writes_all_chunks_in_database_batches(monkeypatch):
 
     assert [len(batch) for batch in inserted_batches] == [200, 147]
     assert len(connection.executed) == 3
+    stale_delete = connection.executed[-1]
+    assert stale_delete.is_delete
+    assert stale_delete.whereclause.compare(
+        (embedding_table.c.collection == "digemid")
+        & (embedding_table.c.doc_hash == "a" * 64)
+        & embedding_table.c.langchain_id.not_in([chunk.id for chunk in chunks])
+    )
