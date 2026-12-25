@@ -118,7 +118,7 @@ function ComparisonTable({
                 scope="col"
                 className="bg-chatcn-card sticky start-0 z-[1] w-40 min-w-32 text-start align-bottom font-normal ps-4 pe-3"
               >
-                <span className="sr-only">Attribute</span>
+                <span className="sr-only">Atributo</span>
               </th>
               {options.map((o) => (
                 <th
