@@ -31,6 +31,7 @@ _ABBREVIATION_PROTECT_RE = re.compile(
     re.IGNORECASE,
 )
 _REFUSAL_SUBSTRINGS = (
+    "comparación verificada:",  # Title line of a comparison; its table cites every cell.
     "no encontré evidencia suficiente",
     "no tengo suficiente información",
     "consulte a un médico",
@@ -130,7 +131,7 @@ def _protect_abbreviations(text: str) -> str:
 
 
 def _strip_citations(text: str) -> str:
-    return re.sub(r"\s+", " ", _CITATION_LABEL_RE.sub("", text)).strip()
+    return re.sub(r"\s+", " ", re.sub(r"\s*\[S\d+\]", "", text)).strip()
 
 
 def _is_factual_candidate(clean_text: str) -> bool:
@@ -140,7 +141,7 @@ def _is_factual_candidate(clean_text: str) -> bool:
     if any(phrase in lower for phrase in _REFUSAL_SUBSTRINGS) and len(clean_text) < 140:
         return False
     # Ignore pure headings/labels ending with ":" (e.g. "Posología y dosis:")
-    if clean_text.endswith(":") and len(clean_text) < 80:
+    if clean_text.rstrip("*_ ").endswith(":") and len(clean_text) < 80:
         return False
     return True
 

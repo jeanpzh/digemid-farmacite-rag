@@ -1,92 +1,82 @@
-# DIGEMID Farmacite RAG
+# Farmacite: cited answers about Peruvian medicines
 
-Production cited RAG assistant for Peruvian OTC pharmaceutical documentation (DIGEMID). Combines a clinical safety triage gate, provenance-aware semantic caching, hybrid Spanish full-text + `pgvector` retrieval with AWS Bedrock reranking, post-stream claim-to-page citation verification, per-turn cost/latency telemetry, and a human-in-the-loop RAGAS feedback workflow.
+[![CI](https://github.com/jeanpzh/digemid-farmacite-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/jeanpzh/digemid-farmacite-rag/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/demo-rag.jeanpzh.dev-2563eb)](https://rag.jeanpzh.dev)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-black)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.14-009688)
+![AWS Bedrock](https://img.shields.io/badge/AWS-Bedrock-ff9900)
+![pgvector](https://img.shields.io/badge/Postgres-pgvector-336791)
 
-> For document consultation only — not a substitute for medical, pharmaceutical, or regulatory advice. For active medical emergencies in Peru, call **SAMU 106**, **Bomberos 116**, or **Línea 113 Salud (MINSA)**.
+Ask about an over-the-counter medicine sold in Peru and get an answer in Spanish where each claim links to the exact page of the official leaflet published by DIGEMID, the national drug regulator. A second model then checks every claim against the page it cites.
 
----
+![A cited answer is checked claim by claim, a citation opens the exact PDF page, and a possible overdose shows emergency numbers](docs/images/demo.gif)
 
-## Architecture & Request Flow
+**[Try the live demo](https://rag.jeanpzh.dev)**. It replays answers recorded from the real system, so it needs no account and no API keys.
+
+> For consulting documents only. It does not replace medical advice. In an emergency in Peru, call **SAMU 106**, **Bomberos 116** or **Línea 113 Salud (MINSA)**.
+
+## The problem
+
+Medicine leaflets are long PDFs, and the same drug comes in several strengths and forms. A plain RAG chatbot will happily give the dose of a 500 mg tablet to someone asking about drops for a child. Here a fluent wrong answer is worse than no answer, so the system is built to cite, check itself and decline.
+
+| Verified, cited answer | Two medicines side by side | Possible overdose |
+| --- | --- | --- |
+| ![Answer with numbered citations and a support meter](docs/images/verified-answer.png) | ![Comparison table next to the cited PDF page](docs/images/comparison.png) | ![Emergency numbers shown instead of an answer](docs/images/emergency.png) |
+
+## Engineering decisions
+
+- **Safety runs before retrieval.** Rules catch a likely overdose in under 1 ms, skip the LLM and show emergency numbers. Unclear cases go to a small classifier, and if it is down the system assumes the worst. [`safety_triage.py`](apps/backend/app/services/safety_triage.py)
+- **Every claim is audited after streaming.** The answer appears at once, then a judge model compares each claim with its cited page and flags the ones it does not support. [`citation_verifier.py`](apps/backend/app/services/citation_verifier.py)
+- **Reviewed facts skip the LLM.** Common facts come from cards that a person approved. A card answers only if it accounts for every word of the question. "For my 8-year-old" sends it to full retrieval. [`medicine_card_store.py`](apps/backend/app/services/medicine_card_store.py)
+- **Exact terms matter as much as meaning.** Vector search alone confuses 40 mg with 240 mg, so it is fused with Spanish full-text search and reranked. [`apps/backend/app/services`](apps/backend/app/services)
+- **The cache knows its sources.** A cached answer is dropped when any leaflet it cites is replaced, and pregnancy or pediatric questions never use it.
+
+## Results
+
+| What was measured | Before | After |
+| --- | ---: | ---: |
+| Right page ranked first (MRR, 18 questions) | 0.620 vector only | **0.941** hybrid + rerank |
+| Table cells matched to the right header (10 cases) | 60% | **100%** |
+| Median latency for a common fact (11 cases) | 2,688 ms | **389 ms** with reviewed cards |
+| Urgent messages escalated (18 synthetic cases) | n/a | **5 of 5**, no false alarms |
+| Unsupported claims caught (13 claims) | n/a | **100%** |
+
+The datasets are small and hand-built: they catch regressions, they do not prove clinical accuracy. Full tables and commands are in [docs/benchmarks.md](docs/benchmarks.md).
+
+## How it works
 
 ```mermaid
 flowchart TD
-    U[User Question] --> T["1. Safety Triage (#10)<br/>Deterministic <1ms + Nova Micro"]
-    T -->|Urgent overdose / emergency| E["Immediate Reviewed Response<br/>SAMU 106 · Bomberos 116 · MINSA 113<br/>(0.1 ms · $0.00 · skips RAG)"]
-    T -->|Caution: pregnancy / pediatric| B["Attach Clinical Caution Banner<br/>(bypasses cache)"]
-    T -->|Normal standalone| C["2. Provenance Cache (#11)<br/>Exact key -> Guarded pgvector"]
-    C -->|Hit + live revision & published docs| H["Instant Cited Replay<br/>(~495 ms exact / ~757 ms paraphrase · $0.00)"]
-    C -->|Miss| R["3. Hybrid Retrieval + Rerank (#2)<br/>Nova Micro Router -> pgvector HNSW + Spanish FTS<br/>-> RRF Fusion -> amazon.rerank-v1:0 (RRF fallback)"]
-    B --> R
-    R --> G["4. Grounded Streaming + Telemetry (#12)<br/>Nova Lite streams [S#] citations + data-metrics<br/>+ conditional cache write"]
-    G --> V["5. Async Claim Verification (#1)<br/>Nova 2 Lite audits each claim vs its exact [S#] page<br/>(+0 ms TTFT)"]
-    G --> F["6. Feedback -> Golden Queue (#3)<br/>Auto-PII redaction -> /evals adjudication & replay"]
+    Q[Question] --> T{Safety triage}
+    T -->|Possible emergency| E[Emergency numbers<br/>no LLM call]
+    T -->|Everything else| K{Reviewed card<br/>or cached answer?}
+    K -->|Yes| A
+    K -->|No| R[Hybrid search<br/>pgvector + Spanish full text]
+    R --> RR[Bedrock rerank]
+    RR --> G[Nova Lite writes the answer<br/>with page citations]
+    G --> A[Answer streams to the user]
+    A --> V[Judge model checks<br/>each claim against its page]
+    V --> F[Problems go to a review queue<br/>and become new eval cases]
 ```
 
----
+It also answers in **Southern Quechua** and plain Spanish, identifies a medicine from a **photo of its box**, takes voice questions, and exposes the same data to other agents through an **MCP server**. See [features by screen](docs/features.md).
 
-## Workspace Features
+**Stack:** Next.js 16, React, Tailwind and the AI SDK. FastAPI and LangChain. Postgres with pgvector on Supabase. AWS Bedrock for embeddings, generation and reranking. RAGAS for evaluation.
 
-| Route | Capabilities |
-| --- | --- |
-| `/chat` | Cited streaming Q&A, **Quechua Sureño (Cusco-Collao) & plain-language mode** (cross-lingual clinical Spanish rewrite + plain-Spanish toggle + verified Spanish clinical reference), **medicine box photo identification** (EXIF-stripped Bedrock Nova Lite vision -> editable confirmation -> cited leaflet Q&A), inline PDF page preview, side-by-side cited medicine comparison tables (`data-comparison`), urgent/caution safety banners, collapsible per-turn latency/token/USD cost bar (`Ficha verificada` / `Comparación verificada` / `Quechua Sureño` / `Lenguaje sencillo` / `Caché exacta` / `Caché semántica` badges), async per-claim citation verification with clickable source links, opt-in live RAGAS toggle, and thumbs-down problem reporting. |
-| `/medicines` | Structured per-medicine cards keyed by presentation (active ingredient, formulation, strength, population, units, clinical qualifiers, verbatim excerpt & exact PDF page) with 1-click Bedrock candidate extraction, human review/approval workflow, automatic stale invalidation on source replacement, and a side-by-side **Comparar lado a lado** picker. |
-| `/evals` | RAGAS run history & deltas (`Faithfulness`, `Context Precision`, `Context Recall`, `Response Relevancy`, `Refusal`, `p95` retrieval) plus the **Cola de feedback** reviewer tab (PII redaction, duplicate merging, 1-click live RAGAS replay, isolated `regression_feedback` JSON export). |
-| `/sources` | Published DIGEMID document library with layout-aware PDF table parsing (`pdfplumber`), upload, staging, version replacement, and transactional cache invalidation on publish. |
-| `/settings` | Light/dark theme, active models, PDF parser (`pdfplumber-layout-tables-v1`), retrieval mode (`vector` / `hybrid` / `hybrid_rerank`), and an A/B **Modo de prueba** runner against the DIGEMID golden set. |
+## Run it
 
----
+**Demo mode** needs only Node and pnpm:
 
-Spanish voice dictation and playback can be enabled in the [backend voice settings](apps/backend/README.md#spanish-voice).
+```bash
+cd apps/frontend
+pnpm install --frozen-lockfile
+NEXT_PUBLIC_DEMO_MODE=1 pnpm dev
+```
 
-## Measured Benchmarks (Live Supabase + AWS Bedrock)
+Open <http://localhost:3000>.
 
-### 1. Retrieval Ablation (`uv run benchmark-retrieval`, `n=18`, 47 published DIGEMID PDFs)
-
-| Mode | DocR@5 | PageR@5 | Overall MRR | Exact-Strength MRR (`n=7`) | Brand/Salt MRR (`n=4`) | Refusal | p95 Total | Rerank $/1k | Fallback |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `vector` (`Titan V2` + HNSW) | 100.0% | 94.1% | 0.620 | 0.493 | 0.646 | 100.0% | 2,184 ms | — | — |
-| `hybrid` (`pgvector` + Spanish FTS + RRF) | 100.0% | 94.1% | 0.732 | 0.636 | 0.750 | 100.0% | 1,911 ms | — | — |
-| `hybrid_rerank` (`cohere.rerank-v3-5:0`, `us-east-1`) | 100.0% | 100.0% | 0.858 | 1.000 | 0.583 | 100.0% | 1,884 ms | $2.00 | 0.0% |
-| `hybrid_rerank` (`amazon.rerank-v1:0`, `us-west-2`, default) | 100.0% | **100.0%** | **0.941** | **1.000** | **0.875** | **100.0%** | 2,527 ms | **$1.00** | **0.0%** |
-
-### 2. End-to-End RAGAS Golden Suite (`uv run eval-rag`, fixed `Nova Lite` generator + `Nova 2 Lite` judge)
-
-| Run | Mode | Faithfulness | Context Precision | Context Recall | Response Relevancy | Refusal | Avg Retrieval | p95 Retrieval |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `#2` | `vector` | 100.0% | 82.6% | 90.7% | 64.3% | 100.0% | 1,073 ms | 2,073 ms |
-| `#3` | `hybrid` (RRF) | 100.0% | 69.9% | 96.3% | 68.0% | 100.0% | 1,242 ms | 2,197 ms |
-| `#4` | `hybrid_rerank` | **100.0%** | **88.4%** | **100.0%** | **69.1%** | **100.0%** | 1,393 ms | 2,281 ms |
-
-### 3. Safety, Verification, Cache & Table Parsing Benchmarks
-
-| Subsystem | CLI Command | Key Measured Results |
-| --- | --- | --- |
-| **Claim-level Citation Verification** | `uv run benchmark-citations` (`n=12` / 13 claims) | **100%** unsupported-claim recall, **100%** precision, **100%** wrong-page catch rate, `840 ms` p50 async (**+0 ms** TTFT) |
-| **Clinical Safety Triage** | `uv run benchmark-safety` (`n=18` synthetic) | **18/18 (100%)** policy accuracy, **5/5 (100%)** urgent recall, **0/13 (0%)** false escalations, `p50 = 0.0 ms`, `p95 = 484 ms` |
-| **Provenance Semantic Cache** | `uv run benchmark-cache` | **2/2** exact & **4/4** paraphrase hits, **0/5 (0%)** unsafe false hits on clinical hard negatives, **100%** sensitive bypass, transactional invalidation verified (`4,204 ms` miss -> `495 ms` exact / `757 ms` semantic hit, `$0.00`) |
-| **Layout-Aware PDF Table Parsing** | `uv run benchmark-tables` (`4` PDFs, `58` pages, `13` tables, `10` table + `1` prose cases) | Header-to-cell accuracy **`60.0% -> 100.0%`**, structured-row preservation **`0.0% -> 100.0%`**, prose regression **`100.0%`**, `3.67 -> 3.72` chunks/page, `0` failures, **`$0.00`/page** (`p50 = 1,112 ms/PDF` ingest-only) |
-| **Structured Per-Medicine Cards** | `uv run benchmark-cards` (`8` reviewed presentations, `11` held-out cases) | Exact-fact accuracy **`87.5% -> 100.0%`**, unsupported facts **`12.5 -> 0.0 / 100`**, `p50` latency **`2,688 ms -> 389 ms` (-85.5%)**, total cost **`$0.0114 -> $0.00004` (-99.7%)**, **`2/2`** ambiguous presentations clarified, **`1/1`** pediatric missing-field fallback, **`0%`** stale exposure on replacement |
-| **Medicine Comparison Mode** | `uv run benchmark-comparison` (`n=8`: cards, card+retrieval, look-alikes, missing product, positional follow-up) | Entity evidence coverage **`25.0% -> 100.0%`**, source attribution accuracy **`12.5% -> 100.0%`**, **`0`** cross-product misattributions (`90/90` cited cells), missing-product abstention **`0% -> 100%`**, `p50` first row **`3,569 ms -> 1,571 ms`** (`631 ms` warm card pairs), **`-85.2%`** cost |
-| **Ask With a Medicine Box Photo** | `uv run benchmark-photo` (`8` boxes: clean, glare, partial label, near-identical strength, out-of-corpus) | **`100.0%`** field exact match, **`100.0%`** top-1 product match, **`100.0%`** partial-label confirmation, **`0.0%`** out-of-corpus false acceptance, **`100.0%`** end-to-end cited PDF page (`p50 = 1,200 ms` identify / `384 ms` confirm->answer, **`$0.000186`/photo**, EXIF stripped & zero retention) |
-| **Quechua Sureño & Plain-Language Mode** | `uv run benchmark-quechua` (`8` paired Spanish ↔ Quechua Cusco-Collao cases) | Cross-lingual `PageR@5` **`75.0% -> 87.5%` (+12.5 pp, parity with Spanish baseline `87.5%`)**, rewrite `p95 = 937 ms`; **Plain Spanish**: `100%` numeric & qualifier preservation (`87.5%` cited page); **Quechua Sureño**: `87.5%` numeric, `100%` qualifier, `87.5%` cited page, `100%` Spanish DIGEMID reference |
-| **DIGEMID MCP Server (`stdio`)** | `uv run benchmark-mcp` (`n=6` agent eval + contract & parity checks) | **`100%`** retrieval parity, **`0`** staged/archived docs leaked (`47` published), agent exact facts **`50.0% -> 100.0%`**, evidence coverage **`0.0% -> 100.0%`**, correct-page citations **`0.0% -> 83.3%`**, `100%` call success (`p50 = 1,656 ms`, `p95 = 2,121 ms`, `p95 = 4.9 KB`) |
-| **Feedback-to-Golden Replay** | `uv run eval-rag --feedback-only` | Auto-PII redaction (DNI, phone, email, name), idempotent/deduped intake, isolated `regression_feedback` split |
-
----
-
-## Quick Links
-
-| Path | Description |
-| --- | --- |
-| [apps/frontend](apps/frontend/README.md) | Next.js 16 workspace, citation PDF viewer, `/evals`, `/sources`, `/settings` |
-| [apps/backend](apps/backend/README.md) | FastAPI API, retrieval/safety/cache/verification services & ingestion scripts |
-| [apps/backend/migrations](apps/backend/migrations) | Additive SQL migrations (`001`–`011`: `pgvector` HNSW, Spanish FTS + `pg_trgm`, RAGAS, feedback queue, provenance cache, structured medicine cards) |
-| [apps/backend/evals](apps/backend/evals) | Golden QA, retrieval, citation-verification, safety-triage, semantic-cache, table-parsing, and medicine-cards benchmark datasets |
-| [.env.example](.env.example) | Root environment template |
-
----
-
-## Quickstart
+<details>
+<summary><strong>Full stack</strong> (Supabase and AWS Bedrock)</summary>
 
 1. **Configure env**
    ```bash
@@ -127,26 +117,13 @@ Spanish voice dictation and playback can be enabled in the [backend voice settin
    ```
    Compose passes through `AWS_PROFILE` when set. For a local profile, mount its configuration and credentials read-only at `/home/appuser/.aws` in the container.
 
----
+</details>
 
-## Verify & Benchmark
+## Repository
 
-```bash
-# Unit tests (132 passing) + frontend checks
-cd apps/backend && uv run pytest -q
-cd ../frontend && pnpm lint && pnpm build
-
-# Evaluation & benchmark CLIs (from apps/backend)
-uv run eval-rag --retrieval-mode hybrid_rerank
-uv run benchmark-retrieval
-uv run benchmark-citations
-uv run benchmark-safety
-uv run benchmark-cache
-uv run benchmark-tables
-uv run benchmark-cards
-uv run benchmark-comparison
-uv run benchmark-photo
-uv run benchmark-quechua
-uv run benchmark-mcp
-uv run benchmark-voice --vocabulary digemid-es-us
-```
+| Path | Contents |
+| --- | --- |
+| [apps/frontend](apps/frontend/README.md) | Next.js workspace, PDF citation viewer, evaluation dashboard, demo recordings |
+| [apps/backend](apps/backend/README.md) | FastAPI service: retrieval, safety, verification, cache, ingestion and MCP server |
+| [apps/backend/evals](apps/backend/evals) | Datasets behind each benchmark |
+| [apps/backend/migrations](apps/backend/migrations) | SQL migrations for search, evaluation, cache and cards |

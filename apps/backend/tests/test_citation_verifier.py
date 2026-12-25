@@ -7,6 +7,7 @@ from app.services.citation_verifier import (
     CitationVerifier,
     _BatchJudgeOutput,
     _JudgeItem,
+    _strip_citations,
     extract_claim_spans,
 )
 
@@ -153,3 +154,17 @@ def test_judge_failure_marks_claims_explicitly_unchecked():
     assert report.unchecked_count == 1
     assert report.flagged_count == 0
     assert report.attribution_precision is None
+
+
+def test_extract_claim_spans_ignores_bold_titles_that_carry_no_claim():
+    card = "**Paracetamol 500 mg Tableta — Dosis máxima diaria (adultos):**\nNo se excederá de 3 g en 24 horas [S1]"
+    assert [c.text for c in extract_claim_spans(card)] == ["No se excederá de 3 g en 24 horas [S1]"]
+
+    comparison = "Comparación verificada: **Paracetamol 500 mg** vs **Ibuprofeno 200 mg**.\n\nDosis máxima diaria: 3 g [S1]."
+    assert [c.text for c in extract_claim_spans(comparison)] == ["Dosis máxima diaria: 3 g [S1]."]
+
+
+def test_claim_text_leaves_no_gap_where_a_citation_was() -> None:
+    answer = "Puede causar náuseas [S1], vómitos [S2] y sueño intenso [S1][S3]."
+
+    assert _strip_citations(answer) == "Puede causar náuseas, vómitos y sueño intenso."
