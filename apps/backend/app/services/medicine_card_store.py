@@ -78,6 +78,11 @@ _STRENGTH_RE = re.compile(
     re.IGNORECASE,
 )
 
+_PREGNANCY_RE = re.compile(
+    r"\bembaraz\w*\b|\bgesta(?:cion|nte)\w*\b|\blactancia\b|\bamamant\w*\b",
+    re.IGNORECASE,
+)
+
 _INTENT_PATTERNS: tuple[tuple[FieldType, re.Pattern[str]], ...] = (
     (
         "max_daily_dose",
@@ -105,13 +110,7 @@ _INTENT_PATTERNS: tuple[tuple[FieldType, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
-    (
-        "pregnancy",
-        re.compile(
-            r"\bembaraz\w*\b|\bgesta(?:cion|nte)\w*\b|\blactancia\b|\bamamant\w*\b",
-            re.IGNORECASE,
-        ),
-    ),
+    ("pregnancy", _PREGNANCY_RE),
 )
 
 _COMPARISON_OR_MULTI_RE = re.compile(
@@ -131,8 +130,18 @@ _UNCOVERED_REQUEST_RE = re.compile(
     re.IGNORECASE,
 )
 
+_PEDIATRIC_EXPLICIT_RE = re.compile(
+    r"\bnin[oa]s?\b|\bbebes?\b|\bpediatric\w*\b|\blactantes?\b",
+    re.IGNORECASE,
+)
+
+_PEDIATRIC_HEURISTIC_RE = re.compile(
+    r"\bmeses\b|\b\d+\s*kg\b|\bgotas?\b",
+    re.IGNORECASE,
+)
+
 _PEDIATRIC_RE = re.compile(
-    r"\bnin[oa]s?\b|\bbebes?\b|\bpediatric\w*\b|\blactantes?\b|\bmeses\b|\b\d+\s*kg\b|\bgotas?\b",
+    f"{_PEDIATRIC_EXPLICIT_RE.pattern}|{_PEDIATRIC_HEURISTIC_RE.pattern}",
     re.IGNORECASE,
 )
 
@@ -507,7 +516,7 @@ class MedicineCardStore:
                         :collection, :document_id, :doc_hash, :filename, :product_key,
                         :display_name, :active_ingredient, CAST(:secondary_ingredients AS jsonb),
                         :formulation, :strength, :is_combination, :status,
-                        :extractor_version, :reviewed_by, :reviewed_at, :now, :now
+                        :extractor_version, NULL, NULL, :now, :now
                     )
                     ON CONFLICT (collection, document_id) DO UPDATE SET
                         doc_hash = EXCLUDED.doc_hash,
@@ -541,8 +550,6 @@ class MedicineCardStore:
                     "is_combination": bool(is_combination),
                     "status": "draft",
                     "extractor_version": extractor_version,
-                    "reviewed_by": None,
-                    "reviewed_at": None,
                     "now": now,
                 },
             ).scalar_one()
@@ -562,6 +569,8 @@ class MedicineCardStore:
                 seen_keys.add((f_type, pop))
 
                 status = str(item.get("status") or "candidate")
+                if status not in {"candidate", "missing", "conflicting"}:
+                    raise ValueError("Las fichas extraídas requieren revisión manual.")
                 conn.execute(
                     text(
                         """
@@ -577,7 +586,7 @@ class MedicineCardStore:
                             :value_text, :numeric_value, :unit, :qualifier,
                             :source_document_id, :source_doc_hash, :source_filename,
                             :source_page, :source_chunk_id, :source_excerpt,
-                            :reviewer_note, :reviewed_by, :reviewed_at, :now, :now
+                            NULL, NULL, NULL, :now, :now
                         )
                         """
                     ),
@@ -596,9 +605,6 @@ class MedicineCardStore:
                         "source_page": max(1, int(item.get("source_page") or 1)),
                         "source_chunk_id": item.get("source_chunk_id"),
                         "source_excerpt": (item.get("source_excerpt") or filename)[:1000],
-                        "reviewer_note": item.get("reviewer_note"),
-                        "reviewed_by": None,
-                        "reviewed_at": None,
                         "now": now,
                     },
                 )

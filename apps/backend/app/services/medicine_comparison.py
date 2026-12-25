@@ -32,6 +32,10 @@ from app.services.medicine_card_extractor import (
 )
 from app.services.medicine_card_store import (
     MedicineCardStore,
+    _ADULT_RE,
+    _PEDIATRIC_EXPLICIT_RE,
+    _PEDIATRIC_HEURISTIC_RE,
+    _PREGNANCY_RE,
     _resolve_matching_cards,
     contains_strength,
     extract_query_formulation,
@@ -162,12 +166,14 @@ def _extract_previous_pair_from_history(history: str) -> tuple[str, str] | None:
 
 def _detect_population_focus(question: str) -> Literal["general", "adultos", "pediatrico", "embarazo"]:
     norm = normalize_text(question)
-    if re.search(r"\bembaraz\w*\b|\bgestacion\w*\b|\blactancia\b", norm):
+    if _PREGNANCY_RE.search(norm):
         return "embarazo"
-    if re.search(r"\bnin[oa]s?\b|\bbebes?\b|\bpediatric\w*\b|\bmeses\b|\bgotas?\b|\bsuspension\b", norm):
+    if _PEDIATRIC_EXPLICIT_RE.search(norm):
         return "pediatrico"
-    if re.search(r"\badultos?\b", norm):
+    if _ADULT_RE.search(norm):
         return "adultos"
+    if _PEDIATRIC_HEURISTIC_RE.search(norm) or re.search(r"\bsuspension\b", norm):
+        return "pediatrico"
     return "general"
 
 

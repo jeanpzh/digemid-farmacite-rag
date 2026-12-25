@@ -288,14 +288,7 @@ class MedicineCardExtractor:
             raise ValueError("El documento publicado no tiene fragmentos indexados.")
         return dict(doc), chunks
 
-    async def extract_for_document(
-        self,
-        document_id: int,
-        *,
-        auto_review: Literal[False] = False,
-    ) -> dict[str, Any]:
-        if auto_review:
-            raise ValueError("Las fichas extraídas requieren revisión manual.")
+    async def extract_for_document(self, document_id: int) -> dict[str, Any]:
         doc, all_chunks = self._load_document_and_chunks(document_id)
         selected = _select_extraction_chunks(all_chunks)
         context_block = "\n\n".join(

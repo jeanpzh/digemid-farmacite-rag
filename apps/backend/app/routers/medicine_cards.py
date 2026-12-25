@@ -135,7 +135,7 @@ async def get_medicine_card(card_id: int, request: Request):
 async def extract_medicine_card(document_id: int, request: Request):
     extractor = request.app.state.medicine_card_extractor
     try:
-        card = await extractor.extract_for_document(document_id, auto_review=False)
+        card = await extractor.extract_for_document(document_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

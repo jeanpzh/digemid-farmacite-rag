@@ -124,9 +124,8 @@ Spanish voice dictation and playback can be enabled in the [backend voice settin
 5. **Docker (optional)**
    ```bash
    docker compose up --build app
-   # With NVIDIA GPU (Ollama):
-   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build app
    ```
+   Compose passes through `AWS_PROFILE` when set. For a local profile, mount its configuration and credentials read-only at `/home/appuser/.aws` in the container.
 
 ---
 
