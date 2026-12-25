@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.paths.outputs.backend }}
@@ -57,7 +57,7 @@ jobs:
   backend:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +74,7 @@ jobs:
   frontend-checks:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +122,7 @@ jobs:
   frontend-build:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +149,7 @@ jobs:
   docker-smoke:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docker == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -167,7 +167,7 @@ jobs:
     name: Check
     needs: [changes, backend, frontend-checks, frontend-build, docker-smoke]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Require every job to pass or skip
