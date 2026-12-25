@@ -20,9 +20,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Imagen final, sin uv ni build tools
 FROM python:3.14-slim-bookworm
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends curl
 
 WORKDIR /app/backend
 
