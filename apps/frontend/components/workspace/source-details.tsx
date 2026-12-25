@@ -10,21 +10,13 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatWorkspaceTimestamp } from "@/components/workspace/workspace-provider";
 import { getDocumentPdfUrl } from "@/lib/document-url";
 import {
   chatStatus, indexLabels, isAvailable, isProcessing, libraryPath, libraryRequest,
   sourceOrigin, type LibrarySource,
 } from "@/lib/source-library";
 
-const formatDate = new Intl.DateTimeFormat("es-PE", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "America/Lima",
-});
-
-function formatSourceTimestamp(value: string) {
-  return formatDate.format(new Date(value));
-}
 
 function getActivityStageLabel(source: LibrarySource) {
   if (source.status === "processing") {
@@ -49,9 +41,9 @@ function SourceMetadataTab({ officialUrl, pdf, source }: { officialUrl: string |
     <>
       <dl className="grid grid-cols-2 gap-y-3 text-sm">
         <dt className="text-muted-foreground">Origen</dt><dd>{sourceOrigin(source)}</dd>
-        <dt className="text-muted-foreground">Añadido</dt><dd>{formatSourceTimestamp(source.created_at)}</dd>
+        <dt className="text-muted-foreground">Añadido</dt><dd>{formatWorkspaceTimestamp(source.created_at)}</dd>
         <dt className="text-muted-foreground">Vigencia</dt><dd>{source.effective_on ?? "Por verificar"}</dd>
-        {source.indexed_at && <><dt className="text-muted-foreground">Indexado</dt><dd>{formatSourceTimestamp(source.indexed_at)}</dd></>}
+        {source.indexed_at && <><dt className="text-muted-foreground">Indexado</dt><dd>{formatWorkspaceTimestamp(source.indexed_at)}</dd></>}
       </dl>
       <div className="mt-5 flex flex-wrap gap-3">
         {pdf && <a href={pdf} target="_blank" rel="noreferrer" className="underline underline-offset-4">Abrir PDF</a>}

@@ -175,7 +175,6 @@ export function SettingsPage() {
   const [requestVersion, setRequestVersion] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
     const controller = new AbortController();
 
     async function loadPipeline() {
@@ -186,15 +185,14 @@ export function SettingsPage() {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const pipeline = pipelineSchema.parse(await response.json());
-        if (!cancelled) setPipelineState({ status: "ready", pipeline });
+        if (!controller.signal.aborted) setPipelineState({ status: "ready", pipeline });
       } catch {
-        if (!cancelled) setPipelineState({ status: "error" });
+        if (!controller.signal.aborted) setPipelineState({ status: "error" });
       }
     }
 
     void loadPipeline();
     return () => {
-      cancelled = true;
       controller.abort();
     };
   }, [requestVersion]);
@@ -297,7 +295,6 @@ export function SettingsPage() {
           {pipelineState.status === "ready" ? (
             <PipelineTest
               active={pipelineState.pipeline.retrieval}
-              embedded
               limits={pipelineState.pipeline.trial_limits}
             />
           ) : null}

@@ -13,8 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ComparisonTableCard } from "@/components/workspace/comparison-table-card";
 import { MedicineEvidence, type MedicineEvidenceSource } from "@/components/workspace/medicine-evidence";
 import { MobileSidebarTrigger } from "@/components/workspace/mobile-sidebar-trigger";
-import { WorkspaceSection } from "@/components/workspace/workspace-section";
 import { useChatcnShellMedia } from "@/hooks/use-chatcn-shell-media";
+import { throwIfNotOk } from "@/components/workspace/workspace-provider";
 import { cn } from "@/lib/utils";
 import { FIELD_STATUS_LABELS, FIELD_TYPE_LABELS, POPULATION_LABELS, extractableDocumentsResponseSchema, medicineCardDetailSchema, medicineCardListResponseSchema, type ExtractableDocument, type MedicineCardDetail, type MedicineCardField, type MedicineCardSummary, type MedicineFieldStatus } from "@/lib/validation/medicine-cards";
 import { comparisonReadySchema, type Citation, type ComparisonReady } from "@/lib/validation/rag-stream";
@@ -403,10 +403,7 @@ export function MedicinesPage() {
     setError(null);
     try {
       const res = await fetch(`/api/v1/medicine-cards/extract/${docId}`, { method: "POST" });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.detail || `No se pudo extraer la ficha (${res.status}).`);
-      }
+      await throwIfNotOk(res, `No se pudo extraer la ficha (${res.status}).`);
       const created = medicineCardDetailSchema.parse(await res.json());
       setEvidence(null);
       setSelectedCardId(created.id);
@@ -472,10 +469,7 @@ export function MedicinesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ left_document_id: leftId, right_document_id: rightId, population_focus: comparePopulation }),
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.detail || `No se pudo comparar (${res.status}).`);
-      }
+      await throwIfNotOk(res, `No se pudo comparar (${res.status}).`);
       const raw = await res.json();
       const parsedCitations: Citation[] = (raw.citations ?? []).map((c: { id: string; label: string; excerpt: string; source: { document_id: string; document_version: string; chunk_id: string; filename: string; url: string | null }; location: { page: number; page_label: string | null; total_pages: number | null; start_index: number; end_index: number } }) => ({
         id: c.id, label: c.label, excerpt: c.excerpt,
@@ -533,7 +527,7 @@ export function MedicinesPage() {
   const evidencePanel = evidence && <MedicineEvidence evidence={evidence} onClose={closeEvidence} />;
 
   return (
-    <WorkspaceSection className="max-w-7xl py-8 md:py-10">
+    <section className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-8 md:px-8 md:py-10">
       <Tabs
         className="gap-5"
         onValueChange={(value) => {
@@ -641,7 +635,7 @@ export function MedicinesPage() {
           ) : null}
         </DialogContent>
       </Dialog>
-    </WorkspaceSection>
+    </section>
   );
 }
 

@@ -33,14 +33,7 @@ function useChatcnShellMobile() {
   return useChatcnShellMedia(CHATCN_SHELL_MOBILE_QUERY)
 }
 
-/** True when the user asked for reduced motion. */
-function useChatcnShellReducedMotion() {
-  return useChatcnShellMedia("(prefers-reduced-motion: reduce)")
-}
-
 export {
-  CHATCN_SHELL_MOBILE_QUERY,
   useChatcnShellMedia,
   useChatcnShellMobile,
-  useChatcnShellReducedMotion,
 }

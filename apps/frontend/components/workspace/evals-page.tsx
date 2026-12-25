@@ -7,18 +7,13 @@ import { EvalResults, type EvalBaseline, type EvalCase, type EvalMetrics } from 
 import { StatCard, StatCardGroup } from "@/components/ui/chatcn/stat-card";
 import { FeedbackQueuePanel } from "@/components/workspace/feedback-queue-panel";
 import { MobileSidebarTrigger } from "@/components/workspace/mobile-sidebar-trigger";
+import { formatWorkspaceTimestamp } from "@/components/workspace/workspace-provider";
 import { cn } from "@/lib/utils";
 import { caseScore, caseStatus, criticalFactAccuracy, meanDefined, PASS_THRESHOLD } from "@/lib/eval-status";
 import { evalRunDetailResponseSchema, evalRunsResponseSchema, type EvalResult, type EvalRun } from "@/lib/validation/ragas";
 
 const CATEGORY_LABELS: Record<string, string> = { all: "Todas", standalone: "Standalone", followup: "Seguimiento", multi_medicine: "Multimedicamento", out_of_domain: "Fuera de dominio" };
 const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-const dateFormat = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" });
-const fmtDate = (v: string | null | undefined) => {
-  if (!v) return "";
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : dateFormat.format(d);
-};
 
 function runAvgScore(run: EvalRun | null): number | undefined {
   if (!run) return undefined;
@@ -99,7 +94,6 @@ function EvalRunOverview({
   loadingDetail,
   onCategoryChange,
   onExpandedChange,
-  onRetry,
   previousRun,
   runHistory,
   selectedRun,
@@ -114,7 +108,6 @@ function EvalRunOverview({
   loadingDetail: boolean;
   onCategoryChange: (next: string) => void;
   onExpandedChange: (ids: string[]) => void;
-  onRetry: () => void;
   previousRun: EvalRun | null;
   runHistory: EvalRun[];
   selectedRun: EvalRun;
@@ -134,7 +127,7 @@ function EvalRunOverview({
           <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">chat: {selectedRun.chat_model}</span>
           <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">router: {selectedRun.router_model}</span>
           <span className="rounded-md border border-border bg-card px-2 py-1 font-mono">juez: {selectedRun.judge_model}</span>
-          {selectedRun.created_at ? <span className="px-1">{fmtDate(selectedRun.created_at)}</span> : null}
+          {selectedRun.created_at ? <span className="px-1">{formatWorkspaceTimestamp(selectedRun.created_at)}</span> : null}
         </div>
       </section>
 
@@ -175,7 +168,6 @@ function EvalRunOverview({
           meta={`${selectedRun.chat_model} · ${selectedRun.dataset_name} · ${filteredCount} casos`}
           metrics={evalMetrics}
           onExpandedChange={onExpandedChange}
-          onRetry={onRetry}
           threshold={PASS_THRESHOLD}
           title={selectedRun.name}
         />
@@ -320,7 +312,6 @@ export function EvalsPage() {
                   loadingDetail={loadingDetail}
                   onCategoryChange={setCategory}
                   onExpandedChange={setExpandedCaseIds}
-                  onRetry={() => { setLoadingRuns(true); void fetchRuns(); }}
                   previousRun={previousRun}
                   runHistory={runHistory}
                   selectedRun={selectedRun}

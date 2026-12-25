@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { StatCard, StatCardGroup } from "@/components/ui/chatcn/stat-card";
+import { throwIfNotOk } from "@/components/workspace/workspace-provider";
 import { cn } from "@/lib/utils";
 import { FEEDBACK_REASON_LABELS, feedbackListResponseSchema, feedbackReplayResponseSchema, type FeedbackDraft, type FeedbackMetrics, type FeedbackReplayEval } from "@/lib/validation/feedback";
 
@@ -165,10 +166,7 @@ function DraftAdjudicator({ draft, onNotice, onUpdated }: { draft: FeedbackDraft
           rejection_reason: action === "reject" ? form.rejectionReason : undefined,
         }),
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail || `HTTP ${res.status}`);
-      }
+      await throwIfNotOk(res, `HTTP ${res.status}`);
       const data = await res.json();
       onNotice(action === "approve" ? `Caso promovido como ${data.draft.promoted_case_id} (split regression_feedback).` : action === "reject" ? `Borrador #${draft.id} marcado como rechazado.` : `Cambios guardados en borrador #${draft.id}.`);
       onUpdated();
