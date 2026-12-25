@@ -12,111 +12,35 @@ import { BanIcon, UploadIcon } from "@/lib/chatcn-icons"
 import { cn } from "@/lib/utils"
 
 /* -------------------------------------------------------------------------------------------------
- * Helpers
- * -----------------------------------------------------------------------------------------------*/
-
-const KINDS: [RegExp, string][] = [
-  [/^image\/\*$/, "images"],
-  [/^(\.pdf|application\/pdf)$/, "PDFs"],
-  [/^video\/\*$/, "videos"],
-  [/^audio\/\*$/, "audio"],
-  [/^text\/\*$/, "text files"],
-  [/^(\.csv|text\/csv)$/, "CSV files"],
-  [/^(\.md|text\/markdown)$/, "Markdown files"],
-  [/^(\.txt|text\/plain)$/, "text files"],
-  [/^(\.json|application\/json)$/, "JSON files"],
-]
-
-function joinWords(words: string[]) {
-  if (words.length <= 1) return words[0] ?? ""
-  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
-}
-
-/** Readable list from an accept string: `image/*,.pdf` becomes "images and PDFs". */
-function describeAccept(accept?: string) {
-  if (!accept) return ""
-  const words: string[] = []
-  const seen = new Set<string>()
-  for (const raw of accept.split(",")) {
-    const rule = raw.trim().toLowerCase()
-    if (!rule) continue
-    const kind =
-      KINDS.find(([re]) => re.test(rule))?.[1] ??
-      (rule.startsWith(".") ? `${rule.slice(1).toUpperCase()} files` : rule)
-    if (!seen.has(kind)) {
-      seen.add(kind)
-      words.push(kind)
-    }
-  }
-  return joinWords(words)
-}
-
-function capitalize(text: string) {
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-/** How many files a drag carries. Browsers expose the items, not the files, until the drop. */
-function countDragFiles(event: DragEvent | React.DragEvent) {
-  return Array.from(event.dataTransfer?.items ?? []).filter((i) => i.kind === "file").length
-}
-
-/* -------------------------------------------------------------------------------------------------
  * Overlay
  * -----------------------------------------------------------------------------------------------*/
 
 interface DropZoneOverlayProps extends React.ComponentProps<"div"> {
   state: DropState
-  /** Accept title. Default "Drop files to attach". */
   label?: React.ReactNode
-  /** Second line under the title, for example the accepted types and size limit. */
   hint?: React.ReactNode
-  /** Reject title. Default says which types are accepted, built from `accept`. */
   rejectLabel?: React.ReactNode
   accept?: string
-  /** Files in the drag, so the default copy can count them: "Drop 3 files to attach". */
-  count?: number
-  /** The most files one drop takes. With `count` above it, the reject copy says so. */
-  maxFiles?: number
   /** `contained` fills its positioned parent; `page` covers the viewport. */
   variant?: "contained" | "page"
 }
 
-/**
- * What the user sees while dragging files. Fades in over 150 ms with the content settling from
- * scale 0.98; says before the drop what will happen, counted ("Drop 3 files to attach"), or that
- * the files will be refused, and why: the wrong type, or more than one drop takes.
- */
 function DropZoneOverlay({
   state,
   label,
   hint,
   rejectLabel,
   accept,
-  count,
-  maxFiles,
   variant = "contained",
   className,
   ...props
 }: DropZoneOverlayProps) {
   const visible = state !== "idle"
   const reject = state === "reject"
-  const types = describeAccept(accept)
+  void accept
   const page = variant === "page"
-  const tooMany = count !== undefined && maxFiles !== undefined && count > maxFiles
-  const what = !count ? "files" : count === 1 ? "the file" : `${count.toLocaleString()} files`
-  const title = reject
-    ? (rejectLabel ??
-      (tooMany
-        ? `Attach up to ${maxFiles} ${maxFiles === 1 ? "file" : "files"} at a time`
-        : types
-          ? `Only ${types} can be attached`
-          : "These files can’t be attached"))
-    : (label ?? `Drop ${what} ${page ? "anywhere " : ""}to attach`)
-  const sub = reject
-    ? tooMany && !rejectLabel
-      ? `You’re dragging ${count?.toLocaleString()}.`
-      : null
-    : (hint ?? (types ? capitalize(types) : null))
+  const title = reject ? rejectLabel : label
+  const sub = reject ? null : hint
 
   return (
     <div
@@ -186,76 +110,6 @@ function DropZoneOverlay({
 }
 
 /* -------------------------------------------------------------------------------------------------
- * DropZone
- * -----------------------------------------------------------------------------------------------*/
-
-interface DropZoneProps
-  extends Omit<React.ComponentProps<"div">, "onDrop">,
-    Omit<UseChatcnFileDropOptions, "target"> {
-  label?: React.ReactNode
-  hint?: React.ReactNode
-  rejectLabel?: React.ReactNode
-}
-
-/**
- * A drop target the size of its content, such as a composer. Wrap the area and the overlay
- * appears inside it, following its corner radius. Pair it with an attach button: dragging is
- * never the only way in.
- */
-function DropZone({
-  accept,
-  maxSize,
-  maxFiles,
-  disabled,
-  onFiles,
-  onReject,
-  label,
-  hint,
-  rejectLabel,
-  className,
-  children,
-  ...props
-}: DropZoneProps) {
-  const { state, rootProps } = useChatcnFileDrop({
-    accept,
-    maxSize,
-    maxFiles,
-    disabled,
-    onFiles,
-    onReject,
-  })
-  const [count, setCount] = React.useState<number>()
-  // Count the files on the way in, so the overlay can say what one drop will do.
-  const dropProps = {
-    ...rootProps,
-    onDragEnter: (event: React.DragEvent) => {
-      rootProps.onDragEnter(event)
-      setCount(countDragFiles(event) || undefined)
-    },
-  }
-  return (
-    <div
-      data-slot="drop-zone"
-      data-drop-state={state}
-      className={cn("relative", className)}
-      {...dropProps}
-      {...props}
-    >
-      {children}
-      <DropZoneOverlay
-        state={state}
-        accept={accept}
-        count={count}
-        maxFiles={maxFiles}
-        label={label}
-        hint={hint}
-        rejectLabel={rejectLabel}
-      />
-    </div>
-  )
-}
-
-/* -------------------------------------------------------------------------------------------------
  * DropZonePage
  * -----------------------------------------------------------------------------------------------*/
 
@@ -272,20 +126,11 @@ const subscribeNoop = () => () => {}
 function DropZonePage({ label, hint, rejectLabel, className, ...options }: DropZonePageProps) {
   const { state } = useChatcnFileDrop({ ...options, target: "window" })
   const mounted = React.useSyncExternalStore(subscribeNoop, () => true, () => false)
-  const [count, setCount] = React.useState<number>()
-  React.useEffect(() => {
-    const enter = (event: DragEvent) => setCount(countDragFiles(event) || undefined)
-    window.addEventListener("dragenter", enter)
-    return () => window.removeEventListener("dragenter", enter)
-  }, [])
   if (!mounted) return null
   return createPortal(
     <DropZoneOverlay
       variant="page"
       state={state}
-      accept={options.accept}
-      count={count}
-      maxFiles={options.maxFiles}
       label={label}
       hint={hint}
       rejectLabel={rejectLabel}
@@ -295,5 +140,5 @@ function DropZonePage({ label, hint, rejectLabel, className, ...options }: DropZ
   )
 }
 
-export type { DropState, DropZoneOverlayProps, DropZonePageProps, DropZoneProps, FileRejection }
-export { DropZone, DropZoneOverlay, DropZonePage }
+export type { DropState, DropZoneOverlayProps, DropZonePageProps, FileRejection }
+export { DropZoneOverlay, DropZonePage }

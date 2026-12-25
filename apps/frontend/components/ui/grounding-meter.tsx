@@ -12,22 +12,7 @@ import {
 } from "@/lib/grounding-meter";
 import { cn } from "@/lib/utils";
 
-export interface GroundingMeterLabels {
-  grounded: string;
-  checking: string;
-  supported: string;
-  supportedPlural: string;
-  partial: string;
-  partialPlural: string;
-  unsupported: string;
-  unsupportedPlural: string;
-  noSource: string;
-  unchecked: string;
-  meterLabel: string;
-  sentencePosition: (index: number, total: number, supportLabel: string) => string;
-}
-
-const DEFAULT_LABELS: GroundingMeterLabels = {
+const labels = {
   grounded: "respaldado",
   checking: "Verificando respaldo…",
   supported: "respaldada",
@@ -39,18 +24,13 @@ const DEFAULT_LABELS: GroundingMeterLabels = {
   noSource: "Sin fuente",
   unchecked: "sin verificar",
   meterLabel: "Medidor de respaldo por oración",
-  sentencePosition: (index, total, supportLabel) =>
+  sentencePosition: (index: number, total: number, supportLabel: string) =>
     `Oración ${index} de ${total}: ${supportLabel}`,
 };
-
-function mergeLabels(overrides?: Partial<GroundingMeterLabels>): GroundingMeterLabels {
-  return overrides ? { ...DEFAULT_LABELS, ...overrides } : DEFAULT_LABELS;
-}
 
 function supportWord(
   support: GroundingSupport,
   count: number,
-  labels: GroundingMeterLabels,
 ): string {
   if (support === "supported") return count === 1 ? labels.supported : labels.supportedPlural;
   if (support === "partial") return count === 1 ? labels.partial : labels.partialPlural;
@@ -61,16 +41,16 @@ function sentenceKey(sentence: GroundedSentence, position: number): string {
   return sentence.id ?? `${sentence.support}-${position}-${sentence.text.slice(0, 32)}`;
 }
 
-function formatBreakdown(summary: GroundingSummary, labels: GroundingMeterLabels): string {
+function formatBreakdown(summary: GroundingSummary): string {
   const parts: string[] = [];
   if (summary.supported > 0) {
-    parts.push(`${summary.supported} ${supportWord("supported", summary.supported, labels)}`);
+    parts.push(`${summary.supported} ${supportWord("supported", summary.supported)}`);
   }
   if (summary.partial > 0) {
-    parts.push(`${summary.partial} ${supportWord("partial", summary.partial, labels)}`);
+    parts.push(`${summary.partial} ${supportWord("partial", summary.partial)}`);
   }
   if (summary.unsupported > 0) {
-    parts.push(`${summary.unsupported} ${supportWord("unsupported", summary.unsupported, labels)}`);
+    parts.push(`${summary.unsupported} ${supportWord("unsupported", summary.unsupported)}`);
   }
   const uncheckedCount = summary.total - summary.checkedCount;
   if (uncheckedCount > 0) {
@@ -109,68 +89,10 @@ function segmentToneClass(isChecked: boolean, isCheckingNow: boolean, support: G
   return "ring-1 ring-inset ring-chatcn-red/50";
 }
 
-function CompactGroundingMeter({
-  breakdownText,
-  className,
-  labels,
-  sentences,
-  sharePct,
-  summary,
-  ...props
-}: Omit<React.ComponentProps<"div">, "onSelect"> & {
-  breakdownText: string;
-  labels: GroundingMeterLabels;
-  sentences: GroundedSentence[];
-  sharePct: string | null;
-  summary: GroundingSummary;
-}) {
-  const compactAria = sharePct
-    ? `${sharePct} ${labels.grounded}${breakdownText ? `: ${breakdownText}` : ""}`
-    : `${labels.checking}${breakdownText ? ` (${breakdownText})` : ""}`;
-
-  return (
-    <div
-      aria-label={compactAria}
-      className={cn(
-        "chatcn-text-12 inline-flex min-w-0 items-center gap-2 rounded-full border border-chatcn-border bg-chatcn-card px-2.5 py-1 text-chatcn-fg-muted",
-        className,
-      )}
-      data-slot="grounding-meter"
-      data-variant="compact"
-      role="img"
-      {...props}
-    >
-      <span aria-hidden="true" className="flex h-2 w-16 shrink-0 gap-px overflow-hidden rounded-full">
-        {sentences.map((sentence, idx) => {
-          const isChecked = idx < summary.checkedCount;
-          const isCheckingNow = !summary.complete && idx === summary.checkedCount;
-          return (
-            <span
-              className={cn(
-                "h-full transition-opacity duration-200 motion-reduce:transition-none",
-                segmentToneClass(isChecked, isCheckingNow, sentence.support),
-              )}
-              key={sentenceKey(sentence, idx)}
-              style={{
-                flexGrow: segmentWeight(sentence.text),
-                ...(isChecked && sentence.support === "unsupported" ? HATCH_STYLE : undefined),
-              }}
-            />
-          );
-        })}
-      </span>
-      <span className="font-medium text-chatcn-fg tabular-nums">
-        {sharePct ? `${sharePct} ${labels.grounded}` : labels.checking}
-      </span>
-    </div>
-  );
-}
-
 function GroundingSentenceDetail({
   className,
   displayedIndex,
   interactive = true,
-  labels,
   onClose,
   sentence,
   total,
@@ -178,7 +100,6 @@ function GroundingSentenceDetail({
   className?: string;
   displayedIndex: number;
   interactive?: boolean;
-  labels: GroundingMeterLabels;
   onClose?: () => void;
   sentence: GroundedSentence;
   total: number;
@@ -198,7 +119,7 @@ function GroundingSentenceDetail({
             {displayedIndex + 1}/{total}
           </span>
           <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", badgeTone)}>
-            {sentence.verdictLabel ?? supportWord(sentence.support, 1, labels)}
+            {sentence.verdictLabel ?? supportWord(sentence.support, 1)}
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-1">
@@ -255,7 +176,6 @@ function GroundingSentenceDetail({
 
 function GroundingSegmentBar({
   displayedIndex,
-  labels,
   onBlurSegment,
   onClickSegment,
   onEnterSegment,
@@ -264,7 +184,6 @@ function GroundingSegmentBar({
   summary,
 }: {
   displayedIndex: number | null;
-  labels: GroundingMeterLabels;
   onBlurSegment: () => void;
   onClickSegment: (idx: number) => void;
   onEnterSegment: (idx: number) => void;
@@ -284,7 +203,7 @@ function GroundingSegmentBar({
         const isActive = displayedIndex === idx;
         const dimmed = displayedIndex !== null && !isActive;
         const supportText = isChecked
-          ? sentence.verdictLabel ?? supportWord(sentence.support, 1, labels)
+          ? sentence.verdictLabel ?? supportWord(sentence.support, 1)
           : labels.unchecked;
 
         return (
@@ -320,10 +239,6 @@ function GroundingSegmentBar({
   );
 }
 
-/* -------------------------------------------------------------------------------------------------
- * GroundingMeter
- * -----------------------------------------------------------------------------------------------*/
-
 export interface GroundingMeterProps extends Omit<React.ComponentProps<"div">, "onSelect"> {
   sentences: GroundedSentence[];
   /** Number of sentences checked so far. Defaults to all sentences. */
@@ -336,8 +251,6 @@ export interface GroundingMeterProps extends Omit<React.ComponentProps<"div">, "
   onPinnedChange?: (index: number | null) => void;
   /** Called when the user activates a segment (e.g. to scroll GroundedText to that sentence). */
   onSelect?: (index: number) => void;
-  variant?: "full" | "compact";
-  labels?: Partial<GroundingMeterLabels>;
   /** Quiet metadata shown on the right side of the full meter header (e.g. latency / judge model). */
   meta?: React.ReactNode;
 }
@@ -350,8 +263,6 @@ export function GroundingMeter({
   pinned: pinnedProp,
   onPinnedChange,
   onSelect,
-  variant = "full",
-  labels: labelsProp,
   meta,
   className,
   ...props
@@ -376,27 +287,12 @@ export function GroundingMeter({
     [pinnedProp, onPinnedChange],
   );
   const displayedIndex = active ?? pinned;
-  const labels = mergeLabels(labelsProp);
   const summary = React.useMemo(
     () => computeGroundingSummary(sentences, checked),
     [sentences, checked],
   );
   const sharePct = summary.share !== null ? `${Math.round(summary.share * 100)}%` : null;
-  const breakdownText = formatBreakdown(summary, labels);
-
-  if (variant === "compact") {
-    return (
-      <CompactGroundingMeter
-        breakdownText={breakdownText}
-        className={className}
-        labels={labels}
-        sentences={sentences}
-        sharePct={sharePct}
-        summary={summary}
-        {...props}
-      />
-    );
-  }
+  const breakdownText = formatBreakdown(summary);
 
   const getCheckedSentence = (index: number | null) =>
     index !== null && index >= 0 && index < summary.checkedCount ? sentences[index] : null;
@@ -428,7 +324,6 @@ export function GroundingMeter({
             className="border-chatcn-border bg-popover shadow-md"
             displayedIndex={floatingIndex}
             interactive={false}
-            labels={labels}
             sentence={floatingSentence}
             total={sentences.length}
           />
@@ -451,10 +346,8 @@ export function GroundingMeter({
         ) : null}
       </div>
 
-      {/* Proportional segmented meter */}
       <GroundingSegmentBar
         displayedIndex={displayedIndex}
-        labels={labels}
         onBlurSegment={() => {
           setHoveredSegment(null);
           setActive(pinned);
@@ -479,7 +372,6 @@ export function GroundingMeter({
         {pinnedSentence && pinned !== null ? (
           <GroundingSentenceDetail
             displayedIndex={pinned}
-            labels={labels}
             onClose={() => {
               setPinned(null);
               setActive(null);
@@ -493,17 +385,12 @@ export function GroundingMeter({
   );
 }
 
-/* -------------------------------------------------------------------------------------------------
- * GroundedText
- * -----------------------------------------------------------------------------------------------*/
-
 export interface GroundedTextProps extends Omit<React.ComponentProps<"div">, "children"> {
   sentences: GroundedSentence[];
   /** Sentences checked so far. Defaults to all. */
   checked?: number;
-  active?: number | null;
+  active: number | null;
   onActiveChange?: (index: number | null) => void;
-  labels?: Partial<GroundingMeterLabels>;
   /** Optional prefix used to give each sentence span an id for scroll-to-sentence navigation. */
   sentenceIdPrefix?: string;
 }
@@ -511,24 +398,12 @@ export interface GroundedTextProps extends Omit<React.ComponentProps<"div">, "ch
 export function GroundedText({
   sentences,
   checked,
-  active: activeProp,
+  active,
   onActiveChange,
-  labels: labelsProp,
   sentenceIdPrefix,
   className,
   ...props
 }: GroundedTextProps) {
-  const [uncontrolledActive, setUncontrolledActive] = React.useState<number | null>(null);
-  const active = activeProp !== undefined ? activeProp : uncontrolledActive;
-  const setActive = React.useCallback(
-    (next: number | null) => {
-      if (activeProp === undefined) setUncontrolledActive(next);
-      onActiveChange?.(next);
-    },
-    [activeProp, onActiveChange],
-  );
-
-  const labels = mergeLabels(labelsProp);
   const checkedCount =
     checked === undefined
       ? sentences.length
@@ -548,7 +423,7 @@ export function GroundedText({
     <div
       className={cn("space-y-3", className)}
       data-slot="grounded-text"
-      onMouseLeave={() => setActive(null)}
+      onMouseLeave={() => onActiveChange?.(null)}
       {...props}
     >
       {paragraphs.map((group) => (
@@ -558,7 +433,7 @@ export function GroundedText({
             const isCheckingNow = checked !== undefined && index === checkedCount;
             const isActive = active === index;
             const supportLabel = isChecked
-              ? sentence.verdictLabel ?? supportWord(sentence.support, 1, labels)
+              ? sentence.verdictLabel ?? supportWord(sentence.support, 1)
               : labels.unchecked;
 
             return (
@@ -586,7 +461,7 @@ export function GroundedText({
                   data-support={isChecked ? sentence.support : "unchecked"}
                   id={sentenceIdPrefix ? `${sentenceIdPrefix}-${index}` : undefined}
                   onMouseEnter={() => {
-                    if (isChecked) setActive(index);
+                    if (isChecked) onActiveChange?.(index);
                   }}
                 >
                   {renderInlineEmphasis(sentence.text)}
@@ -604,7 +479,7 @@ export function GroundedText({
                             )}
                             key={src.id}
                             onClick={src.onClick}
-                            onFocus={() => setActive(index)}
+                            onFocus={() => onActiveChange?.(index)}
                             title={src.title ? `${src.title} · ${supportLabel}` : supportLabel}
                             type="button"
                           >
