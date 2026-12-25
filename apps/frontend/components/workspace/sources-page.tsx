@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { MobileSidebarTrigger } from "@/components/workspace/mobile-sidebar-trigger";
 import { SourceDetails } from "@/components/workspace/source-details";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useChatcnShellMobile } from "@/hooks/use-chatcn-shell-media";
 import {
   chatStatus, defaultCorpusUrl, indexLabels, isAvailable, isProcessing, libraryPath,
   libraryRequest, sourceOrigin, sourcesSchema, uploadSchema, type LibrarySource,
@@ -95,11 +95,9 @@ async function uploadFilesBounded(files: File[], concurrency: number) {
 function SourcesBatchProgress({
   batch,
   batchCount,
-  isUploading,
 }: {
   batch: LibrarySource[];
   batchCount: number;
-  isUploading: boolean;
 }) {
   const finished = batch.filter((source) => !isProcessing(source)).length;
   const processing = batch.filter((source) => source.status === "processing").length;
@@ -109,7 +107,6 @@ function SourcesBatchProgress({
     processing ? `${processing} indexando` : "",
     pending ? `${pending} en cola` : "",
     failed ? `${failed} con error` : "",
-    isUploading ? "Subiendo archivos" : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -202,7 +199,7 @@ export function SourcesPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const requestVersion = useRef(0);
   const uploading = useRef(false);
-  const mobile = useIsMobile();
+  const mobile = useChatcnShellMobile();
 
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -364,7 +361,7 @@ export function SourcesPage() {
                   </Alert>
                 )}
                 {batchIds.length > 0 && (
-                  <SourcesBatchProgress batch={batch} batchCount={batchIds.length} isUploading={isUploading} />
+                  <SourcesBatchProgress batch={batch} batchCount={batchIds.length} />
                 )}
 
                 <div className="flex flex-wrap items-center gap-2">

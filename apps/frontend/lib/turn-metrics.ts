@@ -1,22 +1,5 @@
 import type { TurnMetrics } from "@/lib/validation/rag-stream";
 
-const STAGE_ORDER = [
-  "language_rewrite",
-  "safety_triage",
-  "medicine_card",
-  "comparison",
-  "cache_lookup",
-  "router",
-  "embedding",
-  "pgvector",
-  "lexical",
-  "fusion",
-  "enrich",
-  "rerank",
-  "retrieval",
-  "generation",
-] as const;
-
 const STAGE_LABELS: Record<string, string> = {
   language_rewrite: "Reescritura Quechua → ES",
   safety_triage: "Triaje de seguridad",
@@ -92,21 +75,12 @@ export function summarizeTurnMetrics(metrics: TurnMetrics): TurnMetricsSummary {
     totalTokens = complete ? sum : null;
   }
 
-  const knownKeys = new Set<string>(STAGE_ORDER);
   const stageRows: StageMetricRow[] = [];
-  for (const key of STAGE_ORDER) {
-    if (typeof durations[key] === "number") {
-      stageRows.push({
-        key,
-        label: STAGE_LABELS[key] ?? key,
-        ms: durations[key],
-      });
-    }
+  for (const [key, label] of Object.entries(STAGE_LABELS)) {
+    if (typeof durations[key] === "number") stageRows.push({ key, label, ms: durations[key] });
   }
   for (const [key, ms] of Object.entries(durations)) {
-    if (!knownKeys.has(key) && typeof ms === "number") {
-      stageRows.push({ key, label: STAGE_LABELS[key] ?? key, ms });
-    }
+    if (!Object.hasOwn(STAGE_LABELS, key) && typeof ms === "number") stageRows.push({ key, label: key, ms });
   }
 
   return {

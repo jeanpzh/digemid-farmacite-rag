@@ -77,7 +77,6 @@ export const turnEvaluationSchema = z.object({
   judge_model: z.string().default(""),
 });
 
-export type ClaimVerdict = z.infer<typeof claimVerdictSchema>;
 export type EvalRun = z.infer<typeof evalRunSchema>;
 export type EvalResult = z.infer<typeof evalResultSchema>;
 export type TurnEvaluation = z.infer<typeof turnEvaluationSchema>;

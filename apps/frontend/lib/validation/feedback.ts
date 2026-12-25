@@ -86,7 +86,6 @@ export const feedbackReplayResponseSchema = z.object({
 });
 
 export type FeedbackReason = z.infer<typeof feedbackReasonSchema>;
-export type FeedbackStatus = z.infer<typeof feedbackStatusSchema>;
 export type FeedbackDraft = z.infer<typeof feedbackDraftSchema>;
 export type FeedbackMetrics = z.infer<typeof feedbackMetricsSchema>;
 export type FeedbackReplayEval = z.infer<

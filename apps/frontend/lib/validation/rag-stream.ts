@@ -110,10 +110,8 @@ export const turnMetricsSchema = z.object({
 
 export type Citation = z.infer<typeof citationSchema>;
 export type RetrievalStatus = z.infer<typeof retrievalStatusSchema>;
-export type ModelUsage = z.infer<typeof modelUsageSchema>;
 export type SafetyTriage = z.infer<typeof safetyTriageSchema>;
 export type ComparisonCell = z.infer<typeof comparisonCellSchema>;
-export type ComparisonRow = z.infer<typeof comparisonRowSchema>;
 export type ComparedProduct = z.infer<typeof comparedProductSchema>;
 export type ComparisonReady = z.infer<typeof comparisonReadySchema>;
 export type TurnMetrics = z.infer<typeof turnMetricsSchema>;

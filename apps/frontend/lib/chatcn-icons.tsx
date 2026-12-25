@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   createElement,
   type ForwardRefExoticComponent,
   forwardRef,
@@ -18,30 +17,11 @@ export interface IconProps extends SVGAttributes<SVGSVGElement> {
   size?: number | string
   /** Stroke width in viewBox units (24 grid). Default 1.5. */
   strokeWidth?: number | string
-  /** Keep the rendered stroke at `strokeWidth` px at any size. */
-  absoluteStrokeWidth?: boolean
   /** Stroke color. Default currentColor. */
   color?: string
-  /** Accessible name. Renders <title> and sets role="img"; without it the icon is aria-hidden. */
-  title?: string
-  /**
-   * Draw the icon stroke by stroke (needs `chatcn-icons/draw.css` imported once, or the chatcn
-   * theme, which carries the same rules). `"hover"`: when the icon is hovered or focused.
-   * `"parent"` (or `true`): when the nearest `button`, `a`, `[role=button]` or
-   * `[data-icon-trigger]` is. `"mount"`: once, when it appears. Reduced motion keeps the icon
-   * still. Without the prop nothing is added.
-   */
-  draw?: boolean | IconDraw
 }
 
-/** When an icon draws itself. */
-export type IconDraw = "hover" | "parent" | "mount"
-
 export type Icon = ForwardRefExoticComponent<IconProps & RefAttributes<SVGSVGElement>>
-
-/** Drop-in aliases for code migrating from lucide-react. */
-export type LucideIcon = Icon
-export type LucideProps = IconProps
 
 const toPascal = (name: string): string =>
   name
@@ -59,21 +39,14 @@ export function createIcon(name: string, iconNode: IconNode): Icon {
     {
       size = 24,
       strokeWidth = 1.5,
-      absoluteStrokeWidth = false,
       color = "currentColor",
-      title,
-      draw,
       className,
       children,
       ...rest
     },
     ref,
   ) {
-    const stroke = absoluteStrokeWidth
-      ? (Number(strokeWidth) * 24) / Number.parseFloat(String(size))
-      : strokeWidth
-    const labelled = Boolean(title || rest["aria-label"] || rest["aria-labelledby"])
-    const drawMode = draw === true ? "parent" : draw || undefined
+    const labelled = Boolean(rest["aria-label"] || rest["aria-labelledby"])
     return createElement(
       "svg",
       {
@@ -84,7 +57,7 @@ export function createIcon(name: string, iconNode: IconNode): Icon {
         viewBox: "0 0 24 24",
         fill: "none",
         stroke: color,
-        strokeWidth: stroke,
+        strokeWidth,
         strokeLinecap: "round",
         strokeLinejoin: "round",
         "data-slot": "icon",
@@ -92,19 +65,9 @@ export function createIcon(name: string, iconNode: IconNode): Icon {
           ? `chatcn-icon chatcn-icon-${name} ${className}`
           : `chatcn-icon chatcn-icon-${name}`,
         ...(labelled ? { role: "img" } : { "aria-hidden": true }),
-        ...(drawMode ? { "data-draw": drawMode } : null),
         ...rest,
       },
-      title ? createElement("title", null, title) : null,
-      ...iconNode.map(([tag, attrs], i) =>
-        createElement(
-          tag,
-          drawMode
-            ? // Path order is draw order: each path's index staggers it (draw.css caps it at 3).
-              { key: i, ...attrs, pathLength: 1, style: { "--ci-i": i } as CSSProperties }
-            : { key: i, ...attrs },
-        ),
-      ),
+      ...iconNode.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs })),
       children,
     )
   })

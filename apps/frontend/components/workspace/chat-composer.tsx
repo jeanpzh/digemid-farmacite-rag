@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/chatcn/prompt-input";
 import { useWorkspace, type ReadingLevel, type ResponseLanguage } from "@/components/workspace/workspace-provider";
 import { useMedicinePhoto, type PhotoEdits } from "@/hooks/use-medicine-photo";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useChatcnShellMobile } from "@/hooks/use-chatcn-shell-media";
 import { useVoiceRecording } from "@/hooks/use-voice-recording";
 import { formatCostUsd, formatDurationMs } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
@@ -274,7 +274,7 @@ export function ChatComposer({
   voice,
 }: ComponentProps<"div"> & { variant?: "docked" | "inline"; voice: VoiceStatus | null }) {
   const { input, isLoading, language, readingLevel, setInput, setLanguage, setReadingLevel, status, submitQuestion, stop } = useWorkspace();
-  const isMobile = useIsMobile();
+  const isMobile = useChatcnShellMobile();
   const photo = useMedicinePhoto();
   const recording = useVoiceRecording(voice?.max_recording_seconds ?? 20, (t) => setInput((d) => [d.trimEnd(), t].filter(Boolean).join(" ")));
   const voiceBusy = recording.state !== "idle";

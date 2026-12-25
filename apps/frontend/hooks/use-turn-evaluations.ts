@@ -11,14 +11,38 @@ import type { TurnEvalState } from "@/lib/validation/ragas";
 export function findPriorQuestion(messages: ChatMessage[], index: number): string {
   for (let i = index - 1; i >= 0; i -= 1) {
     if (messages[i].role === "user") {
-      return messages[i].parts
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("")
-        .trim();
+      return getAssistantText(messages[i].parts).trim();
     }
   }
   return "";
+}
+
+type TurnState<T> =
+  | { status: "loading" }
+  | { status: "ready"; data: T }
+  | { status: "error"; message: string };
+
+async function runTurnRequest<T>(
+  id: string,
+  controllers: Set<AbortController>,
+  setState: (update: (prev: Record<string, TurnState<T>>) => Record<string, TurnState<T>>) => void,
+  request: (signal: AbortSignal) => Promise<T>,
+  message: string,
+) {
+  const controller = new AbortController();
+  controllers.add(controller);
+  const set = (state: TurnState<T>) => {
+    if (!controller.signal.aborted) setState((prev) => ({ ...prev, [id]: state }));
+  };
+  set({ status: "loading" });
+  try {
+    const data = await request(controller.signal);
+    set({ status: "ready", data });
+  } catch {
+    set({ status: "error", message });
+  } finally {
+    controllers.delete(controller);
+  }
 }
 
 export function useTurnEvaluations(
@@ -59,50 +83,24 @@ export function useTurnEvaluations(
 
       if (!verifiedIds.current.has(msg.id)) {
         verifiedIds.current.add(msg.id);
-        const controller = new AbortController();
-        controllersRef.current.add(controller);
-        setCitationVerifications((prev) => ({ ...prev, [msg.id]: { status: "loading" } }));
-        verifyTurnCitations({ question, answer, citations }, controller.signal)
-          .then((data) => {
-            if (!controller.signal.aborted) {
-              setCitationVerifications((prev) => ({ ...prev, [msg.id]: { status: "ready", data } }));
-            }
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) {
-              setCitationVerifications((prev) => ({
-                ...prev,
-                [msg.id]: { status: "error", message: "No se pudo verificar las citas automáticamente" },
-              }));
-            }
-          })
-          .finally(() => {
-            controllersRef.current.delete(controller);
-          });
+        void runTurnRequest(
+          msg.id,
+          controllersRef.current,
+          setCitationVerifications,
+          (signal) => verifyTurnCitations({ question, answer, citations }, signal),
+          "No se pudo verificar las citas automáticamente",
+        );
       }
 
       if (ragasEnabled && !evaluatedIds.current.has(msg.id)) {
         evaluatedIds.current.add(msg.id);
-        const controller = new AbortController();
-        controllersRef.current.add(controller);
-        setTurnEvaluations((prev) => ({ ...prev, [msg.id]: { status: "loading" } }));
-        evaluateTurnRagas({ question, answer, citations }, controller.signal)
-          .then((data) => {
-            if (!controller.signal.aborted) {
-              setTurnEvaluations((prev) => ({ ...prev, [msg.id]: { status: "ready", data } }));
-            }
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) {
-              setTurnEvaluations((prev) => ({
-                ...prev,
-                [msg.id]: { status: "error", message: "No se pudo evaluar con RAGAS" },
-              }));
-            }
-          })
-          .finally(() => {
-            controllersRef.current.delete(controller);
-          });
+        void runTurnRequest(
+          msg.id,
+          controllersRef.current,
+          setTurnEvaluations,
+          (signal) => evaluateTurnRagas({ question, answer, citations }, signal),
+          "No se pudo evaluar con RAGAS",
+        );
       }
     });
   }, [isLoading, messages, ragasEnabled]);

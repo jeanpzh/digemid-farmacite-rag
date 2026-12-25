@@ -39,7 +39,6 @@ export const photoIdentifyResponseSchema = z.object({
   vision_model: z.string(),
 });
 
-export type ExtractedMedicinePackage = z.infer<typeof extractedMedicinePackageSchema>;
 export type PackageCandidateMatch = z.infer<typeof packageCandidateMatchSchema>;
 export type PhotoIdentifyResponse = z.infer<typeof photoIdentifyResponseSchema>;
 

@@ -24,9 +24,25 @@ import {
   type RetrievalStatus,
 } from "@/lib/validation/rag-stream";
 
-export type ChatMetadata = { status?: string };
+const dateFormat = new Intl.DateTimeFormat("es-PE", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "America/Lima",
+});
 
-export type ChatMessage = UIMessage<ChatMetadata, RagDataParts>;
+export function formatWorkspaceTimestamp(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
+}
+
+export async function throwIfNotOk(response: Response, fallback: string) {
+  if (response.ok) return;
+  const body = await response.json().catch(() => null);
+  const detail = body?.detail;
+  throw new Error(typeof detail === "string" && detail.trim() ? detail : fallback);
+}
+
+export type ChatMessage = UIMessage<unknown, RagDataParts>;
 
 export type ResponseLanguage = "es" | "quz";
 export type ReadingLevel = "standard" | "plain";
@@ -36,7 +52,6 @@ export type SelectedCitation = { citationId: string; messageId: string };
 type WorkspaceContextValue = {
   conversationId: string;
   messages: ChatMessage[];
-  citations: Citation[];
   selectedCitation: SelectedCitation | null;
   panelCitations: Citation[];
   activeCitation: Citation | null;
@@ -115,17 +130,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     });
 
   const isLoading = status === "streaming" || status === "submitted";
-  const citations = useMemo(() => getCitations(messages), [messages]);
-  const visiblePanelCitations = useMemo(
-    () => (messages.length === 0 ? [] : panelCitations),
-    [messages.length, panelCitations],
-  );
   const activeCitation = useMemo(
     () =>
       selectedCitation
-        ? visiblePanelCitations.find((c) => c.id === selectedCitation.citationId) ?? null
+        ? panelCitations.find((c) => c.id === selectedCitation.citationId) ?? null
         : null,
-    [selectedCitation, visiblePanelCitations],
+    [selectedCitation, panelCitations],
   );
 
   useEffect(() => {
@@ -203,9 +213,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     () => ({
       conversationId,
       messages,
-      citations,
       selectedCitation,
-      panelCitations: visiblePanelCitations,
+      panelCitations,
       activeCitation,
       selectCitation,
       selectPanelCitation,
@@ -228,7 +237,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }),
     [
       activeCitation,
-      citations,
       closeSources,
       conversationId,
       error,
@@ -246,7 +254,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       status,
       stopConversation,
       submitQuestion,
-      visiblePanelCitations,
+      panelCitations,
     ],
   );
 
@@ -263,16 +271,4 @@ export function useWorkspace() {
     throw new Error("useWorkspace must be used within WorkspaceProvider");
   }
   return context;
-}
-
-function getCitations(messages: ChatMessage[]) {
-  const citations = new Map<string, Citation>();
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.type === "data-citation") {
-        citations.set(part.data.id, part.data);
-      }
-    }
-  }
-  return [...citations.values()];
 }

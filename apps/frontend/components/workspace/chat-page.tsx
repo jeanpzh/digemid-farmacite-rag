@@ -119,13 +119,6 @@ function ChatConversationBody({
           turnEvaluations={turnEvaluations}
           voiceEnabled={voice?.enabled ?? false}
         />
-        {isLoading ? (
-          <div className="pointer-events-none h-0 overflow-visible text-center text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-2 rounded-full bg-background px-3 py-1 ring-1 ring-foreground/8">
-              <span className="size-1.5 animate-pulse rounded-full bg-secondary-foreground" />Preparando respuesta
-            </span>
-          </div>
-        ) : null}
       </div>
       <ChatComposer voice={voice} />
     </>

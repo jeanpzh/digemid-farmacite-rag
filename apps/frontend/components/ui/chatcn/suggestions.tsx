@@ -4,7 +4,7 @@ import * as React from "react"
 import { ArrowRightIcon } from "@/lib/chatcn-icons"
 import { cn } from "@/lib/utils"
 
-type SuggestionsVariant = "chips" | "rows" | "cards"
+type SuggestionsVariant = "chips" | "rows"
 
 const SuggestionsContext = React.createContext<SuggestionsVariant>("chips")
 
@@ -13,14 +13,7 @@ const SuggestionsContext = React.createContext<SuggestionsVariant>("chips")
  * -----------------------------------------------------------------------------------------------*/
 
 interface SuggestionsProps extends React.ComponentProps<"div"> {
-  /** `chips` for starters under a composer, `rows` for follow-ups, `cards` for a richer start. */
   variant?: SuggestionsVariant
-  /** Chips only: one line that scrolls sideways, with edges that fade while there is more. */
-  scroll?: boolean
-  /** Heading above the list, such as "Follow-ups". Also names the group for screen readers. */
-  label?: string
-  /** Stagger the items in once, on mount. Never replays on re-render. Defaults to true. */
-  animate?: boolean
 }
 
 /**
@@ -29,23 +22,17 @@ interface SuggestionsProps extends React.ComponentProps<"div"> {
  */
 function Suggestions({
   variant = "chips",
-  scroll = false,
-  label,
-  animate = true,
   className,
   children,
   ...props
 }: SuggestionsProps) {
   const listRef = React.useRef<HTMLDivElement>(null)
-  const animateOnMountRef = React.useRef(animate)
-  const labelId = React.useId()
-  const [edges, setEdges] = React.useState({ start: false, end: false })
 
   // One-shot entrance with WAAPI: no keyframe on rapidly changing state, nothing on re-render.
   // Layout effect so the backwards fill applies before the first paint (no one-frame flash).
   React.useLayoutEffect(() => {
     const list = listRef.current
-    if (!animateOnMountRef.current || !list?.animate) return
+    if (!list?.animate) return
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
     const items = Array.from(list.querySelectorAll<HTMLElement>('[data-slot="suggestion"]'))
     const animations = items.slice(0, 6).map((item, i) =>
@@ -69,25 +56,6 @@ function Suggestions({
     }
   }, [])
 
-  React.useEffect(() => {
-    const list = listRef.current
-    if (!scroll || !list) return
-    const measure = () => {
-      const max = list.scrollWidth - list.clientWidth
-      // scrollLeft is negative in right-to-left layouts.
-      const pos = Math.abs(list.scrollLeft)
-      setEdges({ start: pos > 1, end: pos < max - 1 })
-    }
-    measure()
-    list.addEventListener("scroll", measure, { passive: true })
-    const ro = new ResizeObserver(measure)
-    ro.observe(list)
-    return () => {
-      list.removeEventListener("scroll", measure)
-      ro.disconnect()
-    }
-  }, [scroll])
-
   return (
     <SuggestionsContext.Provider value={variant}>
       <div
@@ -96,33 +64,12 @@ function Suggestions({
         className={cn("flex min-w-0 flex-col gap-2", className)}
         {...props}
       >
-        {label ? (
-          <h3 id={labelId} className="chatcn-text-13 text-chatcn-fg-muted font-medium">
-            {label}
-          </h3>
-        ) : null}
         {/* biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a form fieldset */}
         <div
           ref={listRef}
           role="group"
-          aria-labelledby={label ? labelId : undefined}
-          aria-label={label ? undefined : "Suggestions"}
-          data-scroll-start={edges.start ? "" : undefined}
-          data-scroll-end={edges.end ? "" : undefined}
-          className={cn(
-            variant === "chips" &&
-              (scroll
-                ? cn(
-                    "-mx-1 flex [scrollbar-width:none] gap-2 overflow-x-auto overscroll-x-contain px-1 py-1 [&::-webkit-scrollbar]:hidden",
-                    // Fade only the edges that hide more chips.
-                    "[--fade-end:0px] [--fade-start:0px] data-[scroll-end]:[--fade-end:40px] data-[scroll-start]:[--fade-start:40px]",
-                    "[mask-image:linear-gradient(to_right,transparent,black_var(--fade-start),black_calc(100%-var(--fade-end)),transparent)]",
-                    "rtl:[mask-image:linear-gradient(to_left,transparent,black_var(--fade-start),black_calc(100%-var(--fade-end)),transparent)]",
-                  )
-                : "flex flex-wrap gap-2"),
-            variant === "rows" && "divide-chatcn-border flex flex-col divide-y",
-            variant === "cards" && "grid grid-cols-1 gap-2 sm:grid-cols-2",
-          )}
+          aria-label="Suggestions"
+          className={variant === "chips" ? "flex flex-wrap gap-2" : "divide-chatcn-border flex flex-col divide-y"}
         >
           {children}
         </div>
@@ -136,8 +83,6 @@ function Suggestions({
  * -----------------------------------------------------------------------------------------------*/
 
 interface SuggestionProps extends Omit<React.ComponentProps<"button">, "onSelect"> {
-  /** Second line for rows and cards. */
-  description?: React.ReactNode
   /** A 16 px icon before the label. */
   icon?: React.ReactNode
   /** The prompt this suggestion stands for. Passed to `onSelect`; defaults to the text label. */
@@ -147,7 +92,6 @@ interface SuggestionProps extends Omit<React.ComponentProps<"button">, "onSelect
 
 /** One suggestion. A real button: Enter and Space pick it. */
 function Suggestion({
-  description,
   icon,
   value,
   onSelect,
@@ -186,41 +130,15 @@ function Suggestion({
             "text-chatcn-fg-muted hover:text-chatcn-fg focus-visible:outline-offset-0",
             "[&_svg]:text-chatcn-fg-subtle [&_svg]:size-4 [&_svg]:shrink-0",
           ),
-        variant === "cards" &&
-          cn(
-            "rounded-chatcn-lg bg-chatcn-card shadow-chatcn-xs flex min-h-16 flex-col gap-1 p-3",
-            "hover:bg-chatcn-bg-subtle hover:shadow-chatcn-sm-hover active:scale-99",
-            "[&_svg]:text-chatcn-fg-subtle [&_svg]:size-4",
-          ),
         className,
       )}
       {...props}
     >
-      {variant === "cards" ? (
-        <>
-          <span className="chatcn-text-14 text-chatcn-fg flex items-center gap-2 font-medium">
-            {icon}
-            {children}
-          </span>
-          {description ? (
-            // Hangs under the title, not the icon: 16 px icon plus the 8 px gap.
-            <span
-              className={cn("chatcn-text-13 text-chatcn-fg-subtle text-pretty", icon && "ps-6")}
-            >
-              {description}
-            </span>
-          ) : null}
-        </>
-      ) : variant === "rows" ? (
+      {variant === "rows" ? (
         <>
           {icon}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-pretty">{children}</span>
-            {description ? (
-              <span className="chatcn-text-13 text-chatcn-fg-subtle text-pretty">
-                {description}
-              </span>
-            ) : null}
           </span>
           <ArrowRightIcon
             aria-hidden="true"

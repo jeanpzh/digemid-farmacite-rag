@@ -2,6 +2,7 @@
 
 import {
   AlertTriangleIcon,
+  BrainIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -18,7 +19,6 @@ import {
 import { useState } from "react";
 
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
-import { Reasoning, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Conversation, ConversationContent } from "@/components/ui/chatcn/conversation";
 import { ScrollToBottom } from "@/components/ui/chatcn/scroll-to-bottom";
 import { Sources, type Source } from "@/components/ui/chatcn/sources";
@@ -71,13 +71,18 @@ const VERDICT_META: Record<CitationVerdictKind, { label: string }> = {
   unchecked: { label: "Sin verificar" },
 };
 
-function getVoiceUnavailableReason(metrics: TurnMetrics | null, trust: AnswerTrustStatus): string | null {
-  if (metrics?.language === "quz") return "La lectura por voz no está disponible en quechua.";
-  if (trust.kind === "checking") return "Audio disponible al completar la verificación de citas.";
-  if (trust.kind === "flagged" || trust.kind === "partial" || trust.kind === "unavailable") {
-    return "La lectura por voz requiere verificación de citas sin alertas.";
-  }
-  return null;
+function canPlayVoice(metrics: TurnMetrics | null, trust: AnswerTrustStatus) {
+  return metrics?.language !== "quz" &&
+    (trust.kind === "verified" || trust.kind === "no-sources" || trust.kind === "no-claims");
+}
+
+function RetrievalStatusLine({ status }: { status: RetrievalStatus }) {
+  return (
+    <div className="not-prose mb-1 flex w-full items-center gap-2 text-xs text-muted-foreground">
+      <BrainIcon aria-hidden="true" className={cn("size-4", status.state === "active" && "animate-pulse")} />
+      <span>{status.label}</span>
+    </div>
+  );
 }
 
 function buildGroundedSentences(
@@ -188,9 +193,7 @@ export function ChatMessageList({
               )}
             >
               {message.role === "assistant" && idx === messages.length - 1 && retrievalStatus && getAssistantSafety(message.parts)?.level !== "urgent" ? (
-                <Reasoning className="mb-1" defaultOpen={retrievalStatus.state === "active"} isStreaming={retrievalStatus.state === "active"}>
-                  <ReasoningTrigger className="text-xs" getThinkingMessage={() => retrievalStatus.label} />
-                </Reasoning>
+                <RetrievalStatusLine status={retrievalStatus} />
               ) : null}
               {message.role === "assistant" ? (
                 <AssistantParts
@@ -220,9 +223,7 @@ export function ChatMessageList({
         {retrievalStatus && messages.at(-1)?.role !== "assistant" ? (
           <Message data-role="assistant" data-slot="message" from="assistant" key="retrieval-status">
             <MessageContent>
-              <Reasoning className="mb-1" defaultOpen={retrievalStatus.state === "active"} isStreaming={retrievalStatus.state === "active"}>
-                <ReasoningTrigger className="text-xs" getThinkingMessage={() => retrievalStatus.label} />
-              </Reasoning>
+              <RetrievalStatusLine status={retrievalStatus} />
             </MessageContent>
           </Message>
         ) : null}
@@ -296,7 +297,7 @@ function deriveAssistantView(
     unverifiedCount: report ? report.claims.length - checkedClaims.length + uncovered.citedCount : 0,
     // The sentence view prints claims only, so anything outside them would vanish from the answer.
     useGroundedText: groundedSentences.length > 0 && coversWholeAnswer && !/(^|\n)\s*(#{1,6}\s|\||```)/.test(text) && !comparison,
-    voiceCanPlay: Boolean(voiceEnabled && text.trim() && !getVoiceUnavailableReason(metrics, trust)),
+    voiceCanPlay: Boolean(voiceEnabled && text.trim() && canPlayVoice(metrics, trust)),
   };
 }
 
@@ -397,143 +398,58 @@ function AssistantFeedbackSection({
   return <TurnFeedbackForm answer={answer} citations={citations} onClose={onClose} onSubmitted={onSubmitted} question={question} turnId={turnId} />;
 }
 
-function AssistantActionRow({
-  activeCitationId,
-  canReport,
-  citations,
-  feedbackOpen,
-  feedbackSubmitted,
-  isUrgent,
-  messageId,
-  metrics,
-  metricsOpen,
-  metricsSummary,
-  onCitationClick,
-  onToggleFeedback,
-  onToggleMetrics,
-  onToggleSources,
-  playback,
-  safety,
-  sourceItems,
-  sourcesOpen,
-  text,
-  voiceCanPlay,
-}: {
-  activeCitationId: string | null;
-  canReport: boolean;
-  citations: Citation[];
-  feedbackOpen: boolean;
-  feedbackSubmitted: boolean;
-  isUrgent: boolean;
-  messageId: string;
-  metrics: TurnMetrics | null;
-  metricsOpen: boolean;
-  metricsSummary: ReturnType<typeof summarizeTurnMetrics> | null;
-  onCitationClick: OnCitationClick;
-  onToggleFeedback: () => void;
-  onToggleMetrics: () => void;
-  onToggleSources: (open: boolean) => void;
-  playback: ReturnType<typeof useAnswerPlayback>;
-  safety: SafetyTriage | null;
-  sourceItems: Source[];
-  sourcesOpen: boolean;
-  text: string;
-  voiceCanPlay: boolean;
-}) {
-  const sourcesLabel = `${citations.length} ${citations.length === 1 ? "fuente" : "fuentes"}`;
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-      {sourceItems.length > 0 && (
-        <Sources
-          activeId={activeCitationId}
-          className="contents"
-          label={sourcesLabel}
-          onOpenChange={onToggleSources}
-          onSelect={(_, idx) => { const cit = citations[idx]; if (cit) onCitationClick(cit, citations, messageId); }}
-          open={sourcesOpen}
-          panelClassName="order-last w-full basis-full"
-          sources={sourceItems}
-        />
-      )}
-      {voiceCanPlay && <AssistantVoiceButton isUrgent={isUrgent} messageId={messageId} playback={playback} safety={safety} text={text} />}
-      {canReport && !feedbackSubmitted && (
-        <button aria-expanded={feedbackOpen} className={cn(ACTION_BTN, feedbackOpen && "bg-chatcn-fill-active text-chatcn-fg")} onClick={onToggleFeedback} type="button">
-          <ThumbsDownIcon className="size-3.5" aria-hidden="true" />
-          <span>Reportar</span>
-        </button>
-      )}
-      {metrics && metricsSummary && (
-        <MetricsToggleButton expanded={metricsOpen} metrics={metrics} metricsSummary={metricsSummary} onToggle={onToggleMetrics} />
-      )}
-    </div>
-  );
-}
-
 function AssistantFooterBar({
   activeCitationId,
-  citations,
-  isPending,
-  isUrgent,
   messageId,
-  metrics,
-  metricsSummary,
   onCitationClick,
   playback,
   question,
-  safety,
-  sourceItems,
-  text,
-  voiceCanPlay,
+  view,
 }: {
   activeCitationId: string | null;
-  citations: Citation[];
-  isPending: boolean;
-  isUrgent: boolean;
   messageId: string;
-  metrics: TurnMetrics | null;
-  metricsSummary: ReturnType<typeof summarizeTurnMetrics> | null;
   onCitationClick: OnCitationClick;
   playback: ReturnType<typeof useAnswerPlayback>;
   question: string;
-  safety: SafetyTriage | null;
-  sourceItems: Source[];
-  text: string;
-  voiceCanPlay: boolean;
+  view: ReturnType<typeof deriveAssistantView>;
 }) {
+  const { citations, isPending, isUrgent, metrics, metricsSummary, safety, sourceItems, text, voiceCanPlay } = view;
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = useState<{ draftId: number; merged: boolean } | null>(null);
 
+  const sourcesLabel = `${citations.length} ${citations.length === 1 ? "fuente" : "fuentes"}`;
   const canReport = !isPending && Boolean(text) && Boolean(question);
   const hasActions = sourceItems.length > 0 || voiceCanPlay || canReport || Boolean(metricsSummary);
   if (!hasActions) return null;
 
   return (
     <div className="space-y-2 pt-0.5">
-      <AssistantActionRow
-        activeCitationId={activeCitationId}
-        canReport={canReport}
-        citations={citations}
-        feedbackOpen={feedbackOpen}
-        feedbackSubmitted={feedbackSubmitted !== null}
-        isUrgent={isUrgent}
-        messageId={messageId}
-        metrics={metrics}
-        metricsOpen={metricsOpen}
-        metricsSummary={metricsSummary}
-        onCitationClick={onCitationClick}
-        onToggleFeedback={() => setFeedbackOpen((v) => !v)}
-        onToggleMetrics={() => setMetricsOpen((v) => !v)}
-        onToggleSources={setSourcesOpen}
-        playback={playback}
-        safety={safety}
-        sourceItems={sourceItems}
-        sourcesOpen={sourcesOpen}
-        text={text}
-        voiceCanPlay={voiceCanPlay}
-      />
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        {sourceItems.length > 0 && (
+          <Sources
+            activeId={activeCitationId}
+            className="contents"
+            label={sourcesLabel}
+            onOpenChange={setSourcesOpen}
+            onSelect={(_, idx) => { const cit = citations[idx]; if (cit) onCitationClick(cit, citations, messageId); }}
+            open={sourcesOpen}
+            panelClassName="order-last w-full basis-full"
+            sources={sourceItems}
+          />
+        )}
+        {voiceCanPlay && <AssistantVoiceButton isUrgent={isUrgent} messageId={messageId} playback={playback} safety={safety} text={text} />}
+        {canReport && !feedbackSubmitted && (
+          <button aria-expanded={feedbackOpen} className={cn(ACTION_BTN, feedbackOpen && "bg-chatcn-fill-active text-chatcn-fg")} onClick={() => setFeedbackOpen((v) => !v)} type="button">
+            <ThumbsDownIcon className="size-3.5" aria-hidden="true" />
+            <span>Reportar</span>
+          </button>
+        )}
+        {metrics && metricsSummary && (
+          <MetricsToggleButton expanded={metricsOpen} metrics={metrics} metricsSummary={metricsSummary} onToggle={() => setMetricsOpen((v) => !v)} />
+        )}
+      </div>
 
       {playback.error?.id === messageId && <p className="text-xs text-destructive" role="alert">{playback.error.message}</p>}
       <AssistantFeedbackSection
@@ -717,7 +633,14 @@ function AssistantParts({
       />
 
       {!view.isStreaming && (
-        <AssistantFooterBar activeCitationId={activeCitationId} citations={view.citations} isPending={view.isPending} isUrgent={view.isUrgent} messageId={message.id} metrics={view.metrics} metricsSummary={view.metricsSummary} onCitationClick={onCitationClick} playback={playback} question={question} safety={view.safety} sourceItems={view.sourceItems} text={view.text} voiceCanPlay={view.voiceCanPlay} />
+        <AssistantFooterBar
+          activeCitationId={activeCitationId}
+          messageId={message.id}
+          onCitationClick={onCitationClick}
+          playback={playback}
+          question={question}
+          view={view}
+        />
       )}
 
       {evaluation && <TurnEvaluationBadge evaluation={evaluation} />}

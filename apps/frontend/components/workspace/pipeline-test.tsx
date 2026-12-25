@@ -1,6 +1,5 @@
 "use client";
 
-import { FlaskConicalIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -50,23 +49,20 @@ type TrialState =
 
 export function PipelineTest({
   active,
-  embedded = false,
   limits,
 }: {
   active: PipelineRetrieval;
-  embedded?: boolean;
   limits: PipelineRetrieval;
 }) {
   const [state, setState] = useState<TrialState>({ status: "idle" });
-  const [isRunning, setIsRunning] = useState(false);
-  const isRunningRef = useRef(false);
+  const isRunning = state.status === "running";
   const currentRun = useRef<AbortController | null>(null);
 
   useEffect(() => () => currentRun.current?.abort(), []);
 
   async function runTest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isRunningRef.current || isRunning) return;
+    if (currentRun.current) return;
 
     const data = new FormData(event.currentTarget);
     const candidate = {
@@ -76,9 +72,7 @@ export function PipelineTest({
       expansion_max_queries: Number(data.get("expansion_max_queries")),
     };
     const controller = new AbortController();
-    isRunningRef.current = true;
     currentRun.current = controller;
-    setIsRunning(true);
     setState({ status: "running", completed: 0, total: 0 });
 
     try {
@@ -126,36 +120,18 @@ export function PipelineTest({
       }
     } finally {
       if (currentRun.current === controller) currentRun.current = null;
-      isRunningRef.current = false;
-      setIsRunning(false);
     }
   }
 
   function cancelTest() {
     currentRun.current?.abort();
     currentRun.current = null;
-    isRunningRef.current = false;
-    setIsRunning(false);
     setState({ status: "cancelled" });
   }
 
-  const content = (
-    <>
-      {!embedded ? (
-        <>
-          <div className="flex items-center gap-2">
-            <FlaskConicalIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-            <h2 id="pipeline-test-title" className="font-editorial text-xl font-semibold">Modo de prueba</h2>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Compara ajustes de recuperación con el pipeline activo sobre el conjunto dorado de DIGEMID.
-            Los cambios solo se usan en esta prueba.
-          </p>
-        </>
-      ) : null}
-
+  return (
+    <div>
       <form
-        className={embedded ? "" : "mt-4"}
         onChange={() => setState({ status: "idle" })}
         onReset={() => setState({ status: "idle" })}
         onSubmit={runTest}
@@ -216,15 +192,7 @@ export function PipelineTest({
       {state.status === "cancelled" ? <p className="mt-4 text-sm text-muted-foreground" role="status">Prueba cancelada.</p> : null}
       {state.status === "error" ? <p className="mt-4 text-sm text-destructive" role="alert">{state.message}</p> : null}
       {state.status === "ready" ? <TestComparison result={state.result} /> : null}
-    </>
-  );
-
-  if (embedded) return <div>{content}</div>;
-
-  return (
-    <section aria-labelledby="pipeline-test-title" className="rounded-2xl border border-border bg-card p-4 md:p-6">
-      {content}
-    </section>
+    </div>
   );
 }
 

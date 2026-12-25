@@ -11,8 +11,8 @@ import { WorkspaceSidebar } from "@/components/workspace/workspace-sidebar";
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { activeCitation, closeSources, panelCitations, selectPanelCitation } = useWorkspace();
-  const isChat = pathname === "/" || pathname?.startsWith("/chat");
-  const hasPanel = Boolean(isChat && panelCitations.length > 0);
+  const isChat = pathname.startsWith("/chat");
+  const hasPanel = isChat && activeCitation !== null;
 
   return (
     <ChatLayout
@@ -37,7 +37,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       panelLabel="Fuentes consultadas"
       panelMaxSize={65}
       panelMinSize="340px"
-      panelOpen={Boolean(isChat && activeCitation !== null)}
+      panelOpen={hasPanel}
       sidebar={<WorkspaceSidebar />}
       skipLabel="Ir a la consulta"
       threadMinSize="380px"

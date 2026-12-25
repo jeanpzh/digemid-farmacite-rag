@@ -25,7 +25,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ui/chatcn/dialog";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
 import {
   toggleSourceOf,
@@ -219,7 +219,7 @@ export function WorkspaceSidebar() {
       </aside>
 
       <Dialog open={confirmNewConversation} onOpenChange={setConfirmNewConversation}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent showClose={false}>
           <DialogHeader>
             <DialogTitle>¿Iniciar una nueva conversación?</DialogTitle>
             <DialogDescription>
