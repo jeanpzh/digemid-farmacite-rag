@@ -71,6 +71,6 @@ class DocumentFileService:
 
 
 def _default_storage_client():
-    from app.configs.scrapy_digemid import get_storage_client
+    from app.infraestructure.supabase_storage import get_storage_client
 
     return get_storage_client()

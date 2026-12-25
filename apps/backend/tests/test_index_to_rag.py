@@ -58,7 +58,7 @@ def _patch_indexing(monkeypatch, *, workers, indexer, claim, shared_engine=None)
         ),
     )
     monkeypatch.setattr(
-        "app.configs.scrapy_digemid.get_storage_client", lambda: storage
+        "app.infraestructure.supabase_storage.get_storage_client", lambda: storage
     )
     return indexed, failed
 

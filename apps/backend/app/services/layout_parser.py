@@ -8,7 +8,6 @@ import logging
 import re
 from typing import Any, Literal
 
-import pdfplumber
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -389,6 +388,8 @@ def _split_prose_text(
 
 def parse_pdf_with_layout(contents: bytes) -> LayoutParseResult:
     """Parse PDF bytes into layout-aware prose and atomic/row-grouped table chunks."""
+    import pdfplumber
+
     all_chunks: list[LayoutChunk] = []
     all_tables: list[ExtractedTable] = []
     page_texts: list[str] = []

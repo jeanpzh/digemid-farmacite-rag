@@ -7,6 +7,7 @@ from app.services.langchain_indexer import (
     batch_items,
     embedding_table,
     chunk_id,
+    load_pdf_pages,
     make_embedding_records,
     make_chunk_documents,
 )
@@ -143,8 +144,8 @@ def test_index_pdf_writes_all_chunks_in_database_batches(monkeypatch):
     indexer = LangChainIndexer("", embedding_service, db_engine=db_engine)
 
     monkeypatch.setattr(
-        "app.services.langchain_indexer.PyPDFLoader",
-        lambda _: type("FakeLoader", (), {"load": lambda self: []})(),
+        "app.services.langchain_indexer.load_pdf_pages",
+        lambda _: [],
     )
     monkeypatch.setattr("app.services.langchain_indexer.make_chunk_documents", lambda *args, **kwargs: chunks)
     monkeypatch.setattr("app.services.langchain_indexer.insert", lambda _: FakeStatement())

@@ -1,4 +1,4 @@
-"""Benchmark PyPDFLoader flat splitting vs. pdfplumber layout-aware table parsing (#4)."""
+"""Benchmark pypdf flat splitting vs. pdfplumber layout-aware table parsing (#4)."""
 
 from __future__ import annotations
 
@@ -12,13 +12,13 @@ import tempfile
 import time
 from typing import Any
 
-from langchain_community.document_loaders import PyPDFLoader
 from sqlalchemy import text
 
-from app.configs.scrapy_digemid import get_storage_client
+from app.infraestructure.supabase_storage import get_storage_client
 from app.db import engine
 from app.services.golden_evaluation import _percentile
 from app.services.langchain_indexer import (
+    load_pdf_pages,
     make_chunk_documents,
     make_layout_chunk_documents,
 )
@@ -80,7 +80,7 @@ def _parse_pypdf(contents: bytes, filename: str, doc_hash: str) -> tuple[list[An
     with tempfile.NamedTemporaryFile(suffix=".pdf") as tmp:
         tmp.write(contents)
         tmp.flush()
-        pages = PyPDFLoader(tmp.name).load()
+        pages = load_pdf_pages(tmp.name)
     chunks = make_chunk_documents(
         pages,
         collection="eval_pypdf",
