@@ -125,6 +125,14 @@ Spanish voice dictation and playback can be enabled in the [backend voice settin
    ```bash
    docker compose up --build app
    ```
+   The default API image excludes PDF parsing, scraping, and Ollama. Run `docker compose --profile indexing run --build --rm indexer` for ingestion.
+
+   To include the Ollama client and start a local server with persistent model storage, run
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.ollama.yml up --build
+   ```
+   Set `CHAT_PROVIDER=ollama` and `MODEL_NAME` to use a model you have pulled on that server. The override keeps the existing provider defaults.
+
    Compose passes through `AWS_PROFILE` when set. For a local profile, mount its configuration and credentials read-only at `/home/appuser/.aws` in the container.
 
 ---

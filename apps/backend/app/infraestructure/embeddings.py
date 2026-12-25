@@ -1,6 +1,5 @@
 from langchain_aws import BedrockEmbeddings
 from langchain_core.embeddings import Embeddings
-from langchain_ollama import OllamaEmbeddings
 
 from app.settings import Settings, settings
 
@@ -14,6 +13,11 @@ def create_embedding_service(config: Settings = settings) -> Embeddings:
             dimensions=config.embedding_dimension,
             normalize=True,
         )
+    try:
+        from langchain_ollama import OllamaEmbeddings
+    except ImportError as exc:
+        raise RuntimeError("Install Ollama support with `uv sync --extra ollama`") from exc
+
     return OllamaEmbeddings(
         model=config.embedding_model,
         base_url=config.ollama_base_url,

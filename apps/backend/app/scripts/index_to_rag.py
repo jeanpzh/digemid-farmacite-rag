@@ -48,7 +48,7 @@ def index_uploaded_documents(collection: str) -> int:
 
 
 def _index_pending_documents(collection: str, *, uploads_only: bool = False) -> int:
-    from app.configs.scrapy_digemid import get_storage_client
+    from app.infraestructure.supabase_storage import get_storage_client
 
     database_url = _database_url()
 

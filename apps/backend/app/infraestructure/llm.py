@@ -4,6 +4,15 @@ from langchain_groq import ChatGroq
 from app.settings import Settings, settings
 
 
+def _ollama_chat(**kwargs):
+    try:
+        from langchain_ollama import ChatOllama
+    except ImportError as exc:
+        raise RuntimeError("Install Ollama support with `uv sync --extra ollama`") from exc
+
+    return ChatOllama(**kwargs)
+
+
 def create_model(config: Settings = settings):
     if config.chat_provider == "bedrock":
         return ChatBedrockConverse(
@@ -14,9 +23,7 @@ def create_model(config: Settings = settings):
             max_tokens=config.max_tokens,
         )
     if config.chat_provider == "ollama":
-        from langchain_ollama import ChatOllama
-
-        return ChatOllama(
+        return _ollama_chat(
             model=config.model_name,
             base_url=config.ollama_base_url,
             temperature=config.temperature,
@@ -40,9 +47,7 @@ def _chat_model(config: Settings, provider: str, model: str, max_tokens: int):
             max_tokens=max_tokens,
         )
     if provider == "ollama":
-        from langchain_ollama import ChatOllama
-
-        return ChatOllama(
+        return _ollama_chat(
             model=model,
             base_url=config.ollama_base_url,
             temperature=0,

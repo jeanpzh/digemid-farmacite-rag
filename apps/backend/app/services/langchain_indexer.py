@@ -4,7 +4,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, TypeVar
 
-from langchain_community.document_loaders import PyPDFLoader
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from pgvector.sqlalchemy import VECTOR
@@ -48,6 +47,20 @@ embedding_table = Table(
 )
 
 T = TypeVar("T")
+
+def load_pdf_pages(path: str) -> list[Document]:
+    from pypdf import PdfReader
+
+    reader = PdfReader(path)
+    labels = reader.page_labels
+    return [
+        Document(
+            page_content=page.extract_text() or "",
+            metadata={"source": path, "page": idx, "page_label": labels[idx]},
+        )
+        for idx, page in enumerate(reader.pages)
+    ]
+
 
 def chunk_id(collection: str, doc_hash: str, document: Document) -> str:
     page = document.metadata.get("page", 0)
@@ -215,7 +228,7 @@ class LangChainIndexer:
                 page_count = parsed.total_pages
             except Exception as exc:
                 logger.warning(
-                    "Layout parser failed on filename=%s (%s); falling back to PyPDFLoader",
+                    "Layout parser failed on filename=%s (%s); falling back to pypdf",
                     filename,
                     exc,
                 )
@@ -225,7 +238,7 @@ class LangChainIndexer:
             with tempfile.NamedTemporaryFile(suffix=suffix) as temporary_file:
                 temporary_file.write(contents)
                 temporary_file.flush()
-                pages = PyPDFLoader(temporary_file.name).load()
+                pages = load_pdf_pages(temporary_file.name)
 
             chunks = make_chunk_documents(
                 pages,

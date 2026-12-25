@@ -5,10 +5,10 @@ from urllib.parse import unquote, urlparse
 import scrapy
 from scrapy.pipelines.files import FilesPipeline
 from sqlalchemy.dialects.postgresql import insert
-from supabase import create_client
+
+from app.infraestructure.supabase_storage import get_storage_client
 from app.models.document import Document
 from app.db import session_scope
-from app.settings import settings
 
 BOT_NAME = "digemid"
 SPIDER_NAME = "digemid_pdfs"
@@ -134,14 +134,6 @@ class SupabaseDocumentsPipeline:
         except Exception:
             self.storage_client.storage.create_bucket(self.bucket)
         self._bucket_ready = True
-
-
-def get_storage_client():
-    supabase_url = settings.supabase_url
-    service_role_key = settings.supabase_service_role_key
-    if not supabase_url or not service_role_key:
-        raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set")
-    return create_client(supabase_url, service_role_key)
 
 
 class DigemidPdfSpider(scrapy.Spider):
