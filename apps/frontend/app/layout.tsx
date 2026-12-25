@@ -20,6 +20,7 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://rag.jeanpzh.dev"),
   title: "DIGEMID | Asistente documental",
   description:
     "Consulte la documentación farmacéutica y regulatoria de DIGEMID.",
