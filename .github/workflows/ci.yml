@@ -1,0 +1,178 @@
+name: CI
+
+"on":
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.paths.outputs.backend }}
+      frontend: ${{ steps.paths.outputs.frontend }}
+      docker: ${{ steps.paths.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
+      - name: Select checks
+        id: paths
+        run: |
+          backend=true frontend=true docker=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The PR merge commit's first parent is the base. Include both sides of renames.
+            if git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"; then
+              backend=false frontend=false docker=false
+              while IFS= read -r -d '' path; do
+                case "$path" in
+                  .github/workflows/ci.yml) backend=true frontend=true docker=true ;;
+                  apps/backend/pyproject.toml|apps/backend/uv.lock) backend=true docker=true ;;
+                  apps/backend/*) backend=true ;;
+                  apps/frontend/*) frontend=true ;;
+                  Dockerfile|.dockerignore|docker-compose.yml) docker=true ;;
+                esac
+              done < "$RUNNER_TEMP/paths"
+            else
+              echo "::warning::Could not diff the PR merge commit. Running all checks."
+            fi
+          fi
+          {
+            echo "backend=$backend"
+            echo "frontend=$frontend"
+            echo "docker=$docker"
+          } >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apps/backend
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/backend/uv.lock
+          python-version: "3.14"
+      - run: uv sync --frozen --directory apps/backend
+      - run: uv run --directory apps/backend pytest -q
+
+  frontend-checks:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apps/frontend
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: apps/frontend/pnpm-lock.yaml
+      - run: pnpm --dir apps/frontend install --frozen-lockfile --ignore-scripts
+      - name: Test, lint and type-check
+        working-directory: apps/frontend
+        run: |
+          log_dir=$(mktemp -d)
+          pids=() titles=()
+          start() {
+            titles+=("$1")
+            shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
+
+          start "Test" pnpm test
+          start "Lint" pnpm lint
+          start "Type-check" bash -c 'pnpm exec next typegen && pnpm exec tsc --noEmit'
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit $status, ${SECONDS}s)"
+            cat "$log_dir/$i"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  frontend-build:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apps/frontend
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: apps/frontend/pnpm-lock.yaml
+      - uses: actions/cache@v4
+        with:
+          path: apps/frontend/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('apps/frontend/pnpm-lock.yaml') }}-${{ hashFiles('apps/frontend/**/*.ts', 'apps/frontend/**/*.tsx', 'apps/frontend/**/*.css') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('apps/frontend/pnpm-lock.yaml') }}-
+            ${{ runner.os }}-nextjs-
+      - run: pnpm --dir apps/frontend install --frozen-lockfile --ignore-scripts
+      - run: NEXT_TELEMETRY_DISABLED=1 pnpm --dir apps/frontend build
+
+  docker-smoke:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docker == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  check:
+    name: Check
+    needs: [changes, backend, frontend-checks, frontend-build, docker-smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass or skip
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$RESULTS"
