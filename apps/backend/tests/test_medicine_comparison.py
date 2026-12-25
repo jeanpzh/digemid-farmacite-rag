@@ -20,6 +20,7 @@ from app.schemas.chat_events import (
 from app.services.chat import ChatService
 from app.services.medicine_comparison import (
     ComparisonResult,
+    MedicineComparisonService,
     _match_published_documents,
     parse_comparison_request,
     validate_comparison_attribution,
@@ -217,3 +218,27 @@ def test_match_published_documents_does_not_match_strength_inside_another():
         {"id": 2, "doc_hash": "h240", "filename": "SIMETICONA 240 mg CAPSULA.pdf", "source_url": None},
     ]
     assert [d["id"] for d in _match_published_documents("simeticona 40 mg", docs)] == [1]
+
+
+def test_get_structured_model_initializes_and_caches_structured_output():
+    calls: list[tuple[type, dict]] = []
+    sentinel = object()
+
+    class FakeModel:
+        def with_structured_output(self, schema, **kwargs):
+            calls.append((schema, kwargs))
+            return sentinel
+
+    service = MedicineComparisonService(
+        db_engine=None,  # type: ignore[arg-type]
+        card_store=None,  # type: ignore[arg-type]
+        model=FakeModel(),
+    )
+
+    first = service._get_structured_model()
+    second = service._get_structured_model()
+
+    assert first is sentinel
+    assert second is sentinel
+    assert len(calls) == 1
+    assert calls[0][1]["include_raw"] is True

@@ -406,7 +406,7 @@ class MedicineComparisonService:
         self._model = model
         self._collection = collection
         self._enabled = enabled
-        self._structured_model: Any
+        self._structured_model: Any | None = None
 
     def _get_structured_model(self) -> Any:
         if self._structured_model is None:
