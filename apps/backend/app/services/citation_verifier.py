@@ -166,11 +166,12 @@ def extract_claim_spans(answer: str) -> list[ClaimSpan]:
 
         # Split sentences on . ! ? optionally followed by inline [S#] citations and whitespace.
         cursor = 0
-        for match in re.finditer(r"[.!?](?:\s*\[S\d+\])*", protected):
-            end_local = match.end()
-            # Ensure we don't split inside a word if followed immediately by non-space non-bracket.
-            if end_local < len(protected) and not protected[end_local].isspace():
-                continue
+        sentence_ends = (
+            match.end()
+            for match in re.finditer(r"[.!?](?:\s*\[S\d+\])*", protected)
+            if match.end() < len(protected) and protected[match.end()].isspace()
+        )
+        for end_local in (*sentence_ends, len(body)):
             segment = body[cursor:end_local]
             trimmed = segment.strip()
             if trimmed:
@@ -189,25 +190,6 @@ def extract_claim_spans(answer: str) -> list[ClaimSpan]:
                         )
                     )
             cursor = end_local
-
-        # Handle trailing segment (e.g., bullet without terminal period).
-        remainder = body[cursor:]
-        trimmed_rem = remainder.strip()
-        if trimmed_rem:
-            lead = len(remainder) - len(remainder.lstrip())
-            abs_start = line_offset + body_start + cursor + lead
-            abs_end = abs_start + len(trimmed_rem)
-            labels = list(dict.fromkeys(_CITATION_LABEL_RE.findall(trimmed_rem)))
-            clean = _strip_citations(trimmed_rem)
-            if _is_factual_candidate(clean):
-                spans.append(
-                    ClaimSpan(
-                        text=trimmed_rem,
-                        start=abs_start,
-                        end=abs_end,
-                        cited_labels=labels,
-                    )
-                )
 
         line_offset += len(raw_line)
 
@@ -308,8 +290,11 @@ class CitationVerifier:
             to_judge.append((idx, span, resolved_passages))
 
         if to_judge:
-            if deterministic_only or self.judge_model is None:
-                for idx, span, resolved_passages in to_judge:
+            skip_judge = deterministic_only or self.judge_model is None
+            judged_map = {} if skip_judge else await self._judge_claims(question, to_judge)
+            for idx, span, resolved_passages in to_judge:
+                judged = judged_map.get(idx)
+                if judged is None:
                     verdicts[idx] = CitationClaimVerdict(
                         claim=_strip_citations(span.text),
                         start=span.start,
@@ -317,38 +302,28 @@ class CitationVerifier:
                         cited_labels=list(span.cited_labels),
                         resolved_chunk_ids=[p.chunk_id for p in resolved_passages if p.chunk_id],
                         verdict="unchecked",
-                        reason="Etiqueta de cita válida; verificación semántica no ejecutada.",
+                        reason=(
+                            "Etiqueta de cita válida; verificación semántica no ejecutada."
+                            if skip_judge
+                            else "El verificador de citas no estuvo disponible temporalmente."
+                        ),
                     )
-            else:
-                judged_map = await self._judge_claims(question, to_judge)
-                for idx, span, resolved_passages in to_judge:
-                    judged = judged_map.get(idx)
-                    if judged is None:
-                        verdicts[idx] = CitationClaimVerdict(
-                            claim=_strip_citations(span.text),
-                            start=span.start,
-                            end=span.end,
-                            cited_labels=list(span.cited_labels),
-                            resolved_chunk_ids=[p.chunk_id for p in resolved_passages if p.chunk_id],
-                            verdict="unchecked",
-                            reason="El verificador de citas no estuvo disponible temporalmente.",
+                else:
+                    suggested = None
+                    if judged.verdict in ("insufficient_evidence", "contradicted"):
+                        suggested = _find_best_alternative_label(
+                            span.text, span.cited_labels, passages_by_label
                         )
-                    else:
-                        suggested = None
-                        if judged.verdict in ("insufficient_evidence", "contradicted"):
-                            suggested = _find_best_alternative_label(
-                                span.text, span.cited_labels, passages_by_label
-                            )
-                        verdicts[idx] = CitationClaimVerdict(
-                            claim=_strip_citations(span.text),
-                            start=span.start,
-                            end=span.end,
-                            cited_labels=list(span.cited_labels),
-                            resolved_chunk_ids=[p.chunk_id for p in resolved_passages if p.chunk_id],
-                            verdict=judged.verdict,
-                            reason=judged.reason.strip() or "Verificado contra la fuente citada.",
-                            suggested_label=suggested,
-                        )
+                    verdicts[idx] = CitationClaimVerdict(
+                        claim=_strip_citations(span.text),
+                        start=span.start,
+                        end=span.end,
+                        cited_labels=list(span.cited_labels),
+                        resolved_chunk_ids=[p.chunk_id for p in resolved_passages if p.chunk_id],
+                        verdict=judged.verdict,
+                        reason=judged.reason.strip() or "Verificado contra la fuente citada.",
+                        suggested_label=suggested,
+                    )
 
         final_claims = [v for v in verdicts if v is not None]
         supported_count = sum(1 for c in final_claims if c.verdict == "supported")

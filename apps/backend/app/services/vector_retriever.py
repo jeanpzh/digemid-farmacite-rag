@@ -11,6 +11,14 @@ from app.models.document import Document as SourceDocument
 from app.services.turn_metrics import stage_if_active
 from app.settings import settings
 
+_SOURCE_COLUMNS = (
+    SourceDocument.id,
+    SourceDocument.doc_hash,
+    SourceDocument.filename,
+    SourceDocument.source_url,
+)
+
+
 class VectorRetriever:
     def __init__(
         self,
@@ -40,12 +48,9 @@ class VectorRetriever:
     async def retrieve_with_scores(
         self,
         queries: Sequence[str],
-        *,
-        k: int | None = None,
     ) -> list[tuple[Document, float]]:
         if not queries:
             return []
-        limit = k or self.k
 
         embeddings = getattr(self.vector_store, "embeddings", None)
         search_by_vector = getattr(
@@ -55,7 +60,7 @@ class VectorRetriever:
         )
         embed_documents = getattr(embeddings, "aembed_documents", None)
         if embeddings is None or search_by_vector is None or embed_documents is None:
-            raw = await self._retrieve_without_batching(queries, k=limit)
+            raw = await self._retrieve_without_batching(queries)
             return await self.filter_published(raw)
 
         with stage_if_active("embedding"):
@@ -70,7 +75,7 @@ class VectorRetriever:
                         vector_store=self.vector_store,
                         embedding=embedding,
                         query=query,
-                        k=limit,
+                        k=self.k,
                         collection=self.collection,
                         query_index=index,
                     )
@@ -85,17 +90,14 @@ class VectorRetriever:
     async def _retrieve_without_batching(
         self,
         queries: Sequence[str],
-        *,
-        k: int | None = None,
     ) -> list[tuple[Document, float]]:
-        limit = k or self.k
         with stage_if_active("pgvector"):
             results = await asyncio.gather(
                 *(
                     _search_by_text(
                         vector_store=self.vector_store,
                         query=query,
-                        k=limit,
+                        k=self.k,
                         collection=self.collection,
                         query_index=index,
                     )
@@ -104,12 +106,9 @@ class VectorRetriever:
             )
         return [item for result in results for item in result]
 
-    async def _ensure_published_cache(self) -> set[str] | None:
-        if self.metadata_engine is None:
-            return None
-        now = time.monotonic()
+    async def _ensure_published_cache(self) -> set[str]:
         if self.metadata_cache_ttl_seconds > 0:
-            if self._collection_cache_expires_at <= now:
+            if self._collection_cache_expires_at <= time.monotonic():
                 collection_rows = await asyncio.to_thread(
                     self._load_collection_metadata
                 )
@@ -130,8 +129,6 @@ class VectorRetriever:
         if not results or self.metadata_engine is None:
             return results
         published_hashes = await self._ensure_published_cache()
-        if published_hashes is None:
-            return results
         return [
             (doc, score)
             for doc, score in results
@@ -156,22 +153,11 @@ class VectorRetriever:
         if not doc_hashes:
             return documents
 
-        now = time.monotonic()
         source_metadata: dict[str, dict] = {}
         missing_hashes: set[str] = set()
         if self.metadata_cache_ttl_seconds > 0:
-            if self._collection_cache_expires_at <= now:
-                collection_rows = await asyncio.to_thread(
-                    self._load_collection_metadata
-                )
-                expires_at = time.monotonic() + self.metadata_cache_ttl_seconds
-                self._metadata_cache = {
-                    doc_hash: (expires_at, row)
-                    for doc_hash, row in collection_rows.items()
-                }
-                self._collection_cache_expires_at = expires_at
-                now = time.monotonic()
-
+            await self._ensure_published_cache()
+            now = time.monotonic()
             for doc_hash in doc_hashes:
                 cached = self._metadata_cache.get(doc_hash)
                 if cached is not None and cached[0] > now:
@@ -207,12 +193,7 @@ class VectorRetriever:
         run_type="tool",
     )
     def _load_collection_metadata(self) -> dict[str, dict]:
-        statement = select(
-            SourceDocument.id,
-            SourceDocument.doc_hash,
-            SourceDocument.filename,
-            SourceDocument.source_url,
-        ).where(
+        statement = select(*_SOURCE_COLUMNS).where(
             SourceDocument.collection == self.collection,
             SourceDocument.publication == "published",
         )
@@ -228,12 +209,7 @@ class VectorRetriever:
         },
     )
     def _load_source_metadata(self, doc_hashes: set[str]) -> dict[str, dict]:
-        statement = select(
-            SourceDocument.id,
-            SourceDocument.doc_hash,
-            SourceDocument.filename,
-            SourceDocument.source_url,
-        ).where(
+        statement = select(*_SOURCE_COLUMNS).where(
             SourceDocument.collection == self.collection,
             SourceDocument.doc_hash.in_(doc_hashes),
         )

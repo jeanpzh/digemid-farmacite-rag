@@ -17,6 +17,7 @@ from app.configs.prompts import (
     QUECHUA_ANSWER_PROMPT,
 )
 from app.schemas.chat_events import ModelUsage
+from app.services.query_router import _select_structured_method, parse_json_reply
 from app.services.turn_metrics import (
     current_clock,
     extract_token_usage,
@@ -84,10 +85,6 @@ class SpanishQueryRewrite(BaseModel):
     detected_quechua: bool = Field(
         default=True,
         description="True si la pregunta original contiene quechua o mezcla quechua-español.",
-    )
-    preserved_entities: list[str] = Field(
-        default_factory=list,
-        description="Lista de medicamentos, concentraciones y grupos poblacionales preservados.",
     )
     needs_clarification: bool = Field(
         default=False,
@@ -165,20 +162,10 @@ class LanguageModeService:
 
     def _get_structured_model(self) -> Any:
         if self._structured_model is None:
-            class_name = type(self._model).__name__
-            if class_name == "ChatGroq":
-                self._structured_model = self._model.with_structured_output(
-                    SpanishQueryRewrite,
-                    method="json_schema",
-                    include_raw=True,
-                    strict=True,
-                )
-            else:
-                self._structured_model = self._model.with_structured_output(
-                    SpanishQueryRewrite,
-                    method="function_calling",
-                    include_raw=True,
-                )
+            method, kwargs = _select_structured_method(self._model)
+            self._structured_model = self._model.with_structured_output(
+                SpanishQueryRewrite, method=method, include_raw=True, **kwargs
+            )
         return self._structured_model
 
     async def rewrite_to_spanish(
@@ -205,43 +192,25 @@ class LanguageModeService:
         )
 
         parsed_obj: SpanishQueryRewrite | None = None
-        try:
-            with stage_if_active("language_rewrite"):
-                for attempt in range(2):
-                    try:
-                        if attempt == 0:
-                            resp = await self._get_structured_model().ainvoke(prompt)
-                            raw_msg = None
-                            parsed = resp
-                            if isinstance(resp, dict) and "parsed" in resp and "raw" in resp:
-                                raw_msg = resp.get("raw")
-                                parsed = resp.get("parsed")
-                            self._record_usage(raw_msg)
-                            if parsed is None:
-                                raise ValueError("Structured rewrite returned None")
-                            parsed_obj = (
-                                parsed
-                                if isinstance(parsed, SpanishQueryRewrite)
-                                else SpanishQueryRewrite.model_validate(parsed)
-                            )
-                        else:
-                            schema_json = json.dumps(
-                                SpanishQueryRewrite.model_json_schema(), ensure_ascii=False
-                            )
-                            raw_msg = await self._model.ainvoke(
-                                f"{prompt}\n\nDEVUELVE ÚNICAMENTE JSON VÁLIDO sin markdown:\n{schema_json}"
-                            )
-                            self._record_usage(raw_msg)
-                            raw_text = str(getattr(raw_msg, "content", raw_msg)).strip()
-                            s_i, e_i = raw_text.find("{"), raw_text.rfind("}")
-                            if s_i != -1 and e_i > s_i:
-                                raw_text = raw_text[s_i : e_i + 1]
-                            parsed_obj = SpanishQueryRewrite.model_validate_json(raw_text)
-                        break
-                    except Exception as exc:
-                        logger.warning("LanguageModeService rewrite attempt %d failed (%s)", attempt + 1, exc)
-        except Exception:
-            logger.warning("LanguageModeService failed; falling back to original query", exc_info=True)
+        with stage_if_active("language_rewrite"):
+            for attempt in range(2):
+                try:
+                    if attempt == 0:
+                        resp = await self._get_structured_model().ainvoke(prompt)
+                        self._record_usage(resp["raw"])
+                        parsed_obj = SpanishQueryRewrite.model_validate(resp["parsed"])
+                    else:
+                        schema_json = json.dumps(
+                            SpanishQueryRewrite.model_json_schema(), ensure_ascii=False
+                        )
+                        raw_msg = await self._model.ainvoke(
+                            f"{prompt}\n\nDEVUELVE ÚNICAMENTE JSON VÁLIDO sin markdown:\n{schema_json}"
+                        )
+                        self._record_usage(raw_msg)
+                        parsed_obj = parse_json_reply(raw_msg, SpanishQueryRewrite)
+                    break
+                except Exception as exc:
+                    logger.warning("LanguageModeService rewrite attempt %d failed (%s)", attempt + 1, exc)
 
         if parsed_obj is None or not parsed_obj.spanish_query.strip():
             return QueryRewriteResult(

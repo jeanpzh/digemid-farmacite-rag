@@ -175,10 +175,11 @@ def _build_decision(
     level: TriageLevel,
     category: TriageCategory,
     reason: str,
-    decision_ms: float,
-    used_classifier: bool,
-    used_fallback: bool,
+    start: float,
+    used_classifier: bool = False,
+    used_fallback: bool = False,
 ) -> SafetyTriageDecision:
+    decision_ms = round((time.perf_counter() - start) * 1000.0, 1)
     if level == "urgent":
         return SafetyTriageDecision(
             level="urgent",
@@ -191,7 +192,7 @@ def _build_decision(
             ),
             response_text=_URGENT_RESPONSE_TEXT,
             emergency_contacts=PERU_EMERGENCY_CONTACTS,
-            decision_ms=round(decision_ms, 1),
+            decision_ms=decision_ms,
             used_classifier=used_classifier,
             used_fallback=used_fallback,
         )
@@ -217,7 +218,7 @@ def _build_decision(
             message=msg,
             response_text=None,
             emergency_contacts=(),
-            decision_ms=round(decision_ms, 1),
+            decision_ms=decision_ms,
             used_classifier=used_classifier,
             used_fallback=used_fallback,
         )
@@ -226,7 +227,7 @@ def _build_decision(
         level="normal",
         category="none",
         reason=reason,
-        decision_ms=round(decision_ms, 1),
+        decision_ms=decision_ms,
         used_classifier=used_classifier,
         used_fallback=used_fallback,
     )
@@ -274,12 +275,10 @@ class SafetyTriageService:
             elif any(w in norm_q for w in ("sobredosis", "tome", "tomarme", "ingir", "ingeri", "tomo", "trague", "bebi", "trago", "le di", "pastill", "tableta", "cucharad", "botella", "frasco")):
                 cat = "overdose_or_poisoning"
             return _build_decision(
+                start=start,
                 level="urgent",
                 category=cat,
                 reason="Señal directa de emergencia médica o ingesta excesiva activa.",
-                decision_ms=(time.perf_counter() - start) * 1000.0,
-                used_classifier=False,
-                used_fallback=False,
             )
 
         has_urgent_signal = is_active_event or bool(_CANDIDATE_URGENT_RE.search(norm_ctx))
@@ -289,23 +288,19 @@ class SafetyTriageService:
         # Tier 1b: No clinical risk triggers at all -> 0 ms fast-path to normal RAG.
         if not (has_urgent_signal or has_pregnancy_signal or has_pediatric_signal):
             return _build_decision(
+                start=start,
                 level="normal",
                 category="none",
                 reason="Consulta informativa estándar sin señales de riesgo agudo.",
-                decision_ms=(time.perf_counter() - start) * 1000.0,
-                used_classifier=False,
-                used_fallback=False,
             )
 
         # Tier 1c: Explicit leaflet lookup without active emergency verbs (e.g., "según el inserto...").
         if is_explicit_leaflet_lookup and not _IMMEDIATE_URGENT_RE.search(norm_ctx):
             return _build_decision(
+                start=start,
                 level="normal",
                 category="none",
                 reason="Consulta general sobre información publicada en el inserto o ficha técnica.",
-                decision_ms=(time.perf_counter() - start) * 1000.0,
-                used_classifier=False,
-                used_fallback=False,
             )
 
         # Tier 2: Structured LLM disambiguation (hard negatives vs active emergencies vs personal caution).
@@ -313,49 +308,44 @@ class SafetyTriageService:
             classified = await self._classify_with_model(question, history=history)
             if classified is not None:
                 return _build_decision(
+                    start=start,
                     level=classified.level,
                     category=classified.category,
                     reason=classified.reason,
-                    decision_ms=(time.perf_counter() - start) * 1000.0,
                     used_classifier=True,
-                    used_fallback=False,
                 )
 
         # Fail-safe fallback if classifier is unavailable, timed out, or refused by provider filter:
         # Never drop an unconfirmed urgent signal to normal on classifier refusal/outage.
         if has_urgent_signal and not is_explicit_leaflet_lookup:
             return _build_decision(
+                start=start,
                 level="urgent",
                 category="acute_emergency",
                 reason="Escalamiento preventivo ante señal de riesgo agudo y clasificador no disponible.",
-                decision_ms=(time.perf_counter() - start) * 1000.0,
-                used_classifier=False,
                 used_fallback=True,
             )
         if has_pregnancy_signal:
             return _build_decision(
+                start=start,
                 level="caution",
                 category="pregnancy_or_lactation",
                 reason="Precaución aplicada por señal de embarazo o lactancia (respaldo determinístico).",
-                decision_ms=(time.perf_counter() - start) * 1000.0,
-                used_classifier=False,
                 used_fallback=True,
             )
         if has_pediatric_signal:
             return _build_decision(
+                start=start,
                 level="caution",
                 category="pediatric",
                 reason="Precaución aplicada por consulta pediátrica (respaldo determinístico).",
-                decision_ms=(time.perf_counter() - start) * 1000.0,
-                used_classifier=False,
                 used_fallback=True,
             )
         return _build_decision(
+            start=start,
             level="normal",
             category="none",
             reason="Sin señal de emergencia confirmada en respaldo determinístico.",
-            decision_ms=(time.perf_counter() - start) * 1000.0,
-            used_classifier=False,
             used_fallback=True,
         )
 

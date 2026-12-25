@@ -28,6 +28,7 @@ from app.services.medicine_card_extractor import (
     _anchor_field_to_chunk,
     _select_extraction_chunks,
     is_value_in_document,
+    load_document_chunks,
 )
 from app.services.medicine_card_store import (
     MedicineCardStore,
@@ -37,10 +38,9 @@ from app.services.medicine_card_store import (
     extract_query_strengths,
     format_value_with_unit,
     normalize_formulation,
-    normalize_ingredient,
-    normalize_strength,
     normalize_text,
 )
+from app.services.query_router import _select_structured_method, parse_json_reply
 from app.services.turn_metrics import (
     current_clock,
     extract_token_usage,
@@ -345,39 +345,48 @@ def validate_comparison_attribution(
     violations = 0
     cleaned_rows: list[ComparisonRow] = []
 
+    def check(cell: ComparisonCell, product: ComparedProduct) -> ComparisonCell:
+        nonlocal violations
+        if cell.status == "cited" and cell.citation_label:
+            cit = by_label.get(cell.citation_label)
+            if cit is None or (product.doc_hash and cit.source.document_version != product.doc_hash):
+                violations += 1
+                return ComparisonCell(
+                    status="unavailable",
+                    reason="Cita descartada por no corresponder al documento de esta presentación.",
+                )
+        return cell
+
     for row in comparison.rows:
-        left_cell = row.left
-        right_cell = row.right
-
-        if left_cell.status == "cited" and left_cell.citation_label:
-            cit = by_label.get(left_cell.citation_label)
-            if cit is None or (comparison.left.doc_hash and cit.source.document_version != comparison.left.doc_hash):
-                violations += 1
-                left_cell = ComparisonCell(
-                    status="unavailable",
-                    reason="Cita descartada por no corresponder al documento de esta presentación.",
-                )
-
-        if right_cell.status == "cited" and right_cell.citation_label:
-            cit = by_label.get(right_cell.citation_label)
-            if cit is None or (comparison.right.doc_hash and cit.source.document_version != comparison.right.doc_hash):
-                violations += 1
-                right_cell = ComparisonCell(
-                    status="unavailable",
-                    reason="Cita descartada por no corresponder al documento de esta presentación.",
-                )
-
         cleaned_rows.append(
             ComparisonRow(
                 field_key=row.field_key,
                 label=row.label,
-                left=left_cell,
-                right=right_cell,
+                left=check(row.left, comparison.left),
+                right=check(row.right, comparison.right),
             )
         )
 
     validated = comparison.model_copy(update={"rows": cleaned_rows})
     return validated, citations, violations
+
+
+def load_published_documents(engine: Engine, collection: str) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT id, doc_hash, filename, source_url
+                FROM rag.documents
+                WHERE collection = :collection
+                  AND publication = 'published'
+                  AND status = 'indexed'
+                ORDER BY filename ASC
+                """
+            ),
+            {"collection": collection},
+        ).mappings().all()
+    return [dict(r) for r in rows]
 
 
 class MedicineComparisonService:
@@ -388,7 +397,7 @@ class MedicineComparisonService:
         *,
         db_engine: Engine,
         card_store: MedicineCardStore,
-        model: Any | None = None,
+        model: Any,
         collection: str = "digemid",
         enabled: bool = True,
     ):
@@ -397,73 +406,19 @@ class MedicineComparisonService:
         self._model = model
         self._collection = collection
         self._enabled = enabled
-        self._structured_model: Any | None = None
+        self._structured_model: Any
 
     def _get_structured_model(self) -> Any:
-        if self._model is None:
-            raise RuntimeError("No LLM model configured for uncarded comparison extraction.")
         if self._structured_model is None:
-            class_name = type(self._model).__name__
-            if class_name == "ChatGroq":
-                self._structured_model = self._model.with_structured_output(
-                    SingleProductComparisonFields,
-                    method="json_schema",
-                    include_raw=True,
-                    strict=True,
-                )
-            else:
-                self._structured_model = self._model.with_structured_output(
-                    SingleProductComparisonFields,
-                    method="function_calling",
-                    include_raw=True,
-                )
+            method, kwargs = _select_structured_method(self._model)
+            self._structured_model = self._model.with_structured_output(
+                SingleProductComparisonFields, method=method, include_raw=True, **kwargs
+            )
         return self._structured_model
-
-    def _load_published_documents(self) -> list[dict[str, Any]]:
-        with self._engine.connect() as conn:
-            rows = conn.execute(
-                text(
-                    """
-                    SELECT id, doc_hash, filename, source_url
-                    FROM rag.documents
-                    WHERE collection = :collection
-                      AND publication = 'published'
-                      AND status = 'indexed'
-                    ORDER BY filename ASC
-                    """
-                ),
-                {"collection": self._collection},
-            ).mappings().all()
-        return [dict(r) for r in rows]
 
     def _load_document_chunks(self, doc_hash: str) -> list[dict[str, Any]]:
         with self._engine.connect() as conn:
-            rows = conn.execute(
-                text(
-                    """
-                    SELECT
-                        langchain_id::text AS chunk_id,
-                        content,
-                        COALESCE(page, (langchain_metadata->>'page')::int, 0) + 1 AS page_1based,
-                        COALESCE(start_index, (langchain_metadata->>'start_index')::int, 0) AS start_index
-                    FROM rag.langchain_embeddings
-                    WHERE collection = :collection
-                      AND doc_hash = :doc_hash
-                    ORDER BY page_1based ASC, start_index ASC
-                    """
-                ),
-                {"collection": self._collection, "doc_hash": doc_hash},
-            ).mappings().all()
-        return [
-            {
-                "chunk_id": str(r["chunk_id"]),
-                "content": str(r["content"]),
-                "page": max(1, int(r["page_1based"])),
-                "start_index": int(r["start_index"]),
-            }
-            for r in rows
-            if str(r["content"]).strip()
-        ]
+            return load_document_chunks(conn, self._collection, doc_hash)
 
     async def compare_from_question(
         self,
@@ -479,7 +434,7 @@ class MedicineComparisonService:
             return None
 
         live_cards = await asyncio.to_thread(self._card_store._load_live_reviewed_cards)
-        published_docs = await asyncio.to_thread(self._load_published_documents)
+        published_docs = await asyncio.to_thread(load_published_documents, self._engine, self._collection)
 
         left_data, right_data = await asyncio.gather(
             self._resolve_side(
@@ -509,7 +464,7 @@ class MedicineComparisonService:
         population_focus: Literal["general", "adultos", "pediatrico", "embarazo"] = "general",
     ) -> ComparisonResult:
         live_cards = await asyncio.to_thread(self._card_store._load_live_reviewed_cards)
-        published_docs = await asyncio.to_thread(self._load_published_documents)
+        published_docs = await asyncio.to_thread(load_published_documents, self._engine, self._collection)
 
         cards_by_doc = {int(c["document_id"]): c for c in live_cards}
         docs_by_id = {int(d["id"]): d for d in published_docs}
@@ -577,30 +532,14 @@ class MedicineComparisonService:
             )
 
         if len(card_matches) > 1:
-            return {
-                "product": ComparedProduct(
-                    query=query,
-                    display_name=query,
-                    source_mode="ambiguous",
-                    ambiguity_options=[str(c["display_name"]) for c in card_matches[:5]],
-                ),
-                "cells": {},
-            }
+            return self._build_ambiguous_side(query, [str(item["display_name"]) for item in card_matches[:5]])
 
         # 2. Fall back to published DIGEMID document resolution + fixed-budget per-product retrieval.
         doc_matches = _match_published_documents(query, published_docs)
         if not doc_matches:
             return self._build_unresolved_side(query)
         if len(doc_matches) > 1:
-            return {
-                "product": ComparedProduct(
-                    query=query,
-                    display_name=query,
-                    source_mode="ambiguous",
-                    ambiguity_options=[str(d["filename"]) for d in doc_matches[:5]],
-                ),
-                "cells": {},
-            }
+            return self._build_ambiguous_side(query, [str(item["filename"]) for item in doc_matches[:5]])
 
         return await self._build_side_from_retrieval(
             doc_matches[0],
@@ -661,11 +600,11 @@ class MedicineComparisonService:
         ai_field = _pick("active_ingredient")
         if ai_field is not None:
             ai_display = str(ai_field.get("value_text") or card["active_ingredient"]).strip()
-            cells["active_ingredient"] = self._field_to_raw_cell(card, ai_field, value_override=ai_display)
+            cells["active_ingredient"] = self._field_to_raw_cell(card, ai_field, value=ai_display)
             sf_value = " · ".join(
                 p for p in (str(card.get("strength") or "").strip(), str(card.get("formulation") or "").strip()) if p
             ) or str(card["display_name"])
-            cells["strength_and_form"] = self._field_to_raw_cell(card, ai_field, value_override=sf_value, qualifier_override=None)
+            cells["strength_and_form"] = self._field_to_raw_cell(card, ai_field, value=sf_value, keep_qualifier=False)
         else:
             cells["active_ingredient"] = {"status": "unavailable", "reason": "Campo pendiente de verificación."}
             cells["strength_and_form"] = {"status": "unavailable", "reason": "Campo pendiente de verificación."}
@@ -675,7 +614,7 @@ class MedicineComparisonService:
             if picked is not None:
                 val = str(picked.get("value_text") or "").strip()
                 unit = str(picked.get("unit") or "").strip()
-                cells[ft] = self._field_to_raw_cell(card, picked, value_override=format_value_with_unit(val, unit))
+                cells[ft] = self._field_to_raw_cell(card, picked, value=format_value_with_unit(val, unit))
             elif ft in conflicting_by_type:
                 cells[ft] = {
                     "status": "conflicting",
@@ -704,13 +643,13 @@ class MedicineComparisonService:
         card: dict[str, Any],
         field_row: dict[str, Any],
         *,
-        value_override: str | None = None,
-        qualifier_override: str | None = "__KEEP__",
+        value: str,
+        keep_qualifier: bool = True,
     ) -> dict[str, Any]:
-        qual = field_row.get("qualifier") if qualifier_override == "__KEEP__" else qualifier_override
+        qual = field_row.get("qualifier") if keep_qualifier else None
         return {
             "status": "cited",
-            "value": value_override if value_override is not None else str(field_row.get("value_text") or ""),
+            "value": value,
             "qualifier": (str(qual).strip() or None) if qual else None,
             "document_id": str(field_row["source_document_id"]),
             "doc_hash": str(field_row["source_doc_hash"]),
@@ -776,15 +715,7 @@ class MedicineComparisonService:
                         f"{prompt}\n\nDEVUELVE ÚNICAMENTE JSON VÁLIDO sin markdown que cumpla:\n{schema_json}"
                     )
                     self._record_usage(raw_msg)
-                    raw_text = str(getattr(raw_msg, "content", raw_msg)).strip()
-                    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", raw_text, re.DOTALL)
-                    if fenced:
-                        raw_text = fenced.group(1)
-                    else:
-                        s_i, e_i = raw_text.find("{"), raw_text.rfind("}")
-                        if s_i != -1 and e_i > s_i:
-                            raw_text = raw_text[s_i : e_i + 1]
-                    extracted = SingleProductComparisonFields.model_validate_json(raw_text)
+                    extracted = parse_json_reply(raw_msg, SingleProductComparisonFields)
                 break
             except Exception as exc:
                 logger.warning("Comparison extraction attempt %d failed for %s (%s)", attempt + 1, doc["filename"], exc)
@@ -848,7 +779,7 @@ class MedicineComparisonService:
 
     def _record_usage(self, raw_message: Any) -> None:
         clock = current_clock.get()
-        if clock is None or self._model is None or raw_message is None:
+        if clock is None or raw_message is None:
             return
         provider, model_name = infer_model_identity(self._model)
         input_tokens, output_tokens = extract_token_usage(raw_message)
@@ -861,6 +792,15 @@ class MedicineComparisonService:
                 output_tokens=output_tokens,
             )
         )
+
+    @staticmethod
+    def _build_ambiguous_side(query: str, options: list[str]) -> dict[str, Any]:
+        return {
+            "product": ComparedProduct(
+                query=query, display_name=query, source_mode="ambiguous", ambiguity_options=options
+            ),
+            "cells": {},
+        }
 
     @staticmethod
     def _build_unresolved_side(query: str) -> dict[str, Any]:
@@ -935,8 +875,6 @@ class MedicineComparisonService:
                 )
             if not raw_cell or raw_cell.get("status") != "cited":
                 status = raw_cell.get("status") if raw_cell else "unavailable"
-                if status not in ("unavailable", "ambiguous", "conflicting"):
-                    status = "unavailable"
                 return ComparisonCell(
                     status=status,
                     reason=(raw_cell or {}).get("reason") or "Sin dato explícito en el inserto oficial.",
@@ -993,43 +931,29 @@ def _format_comparison_summary(comp: ComparisonReady) -> str:
     lines = [
         f"Comparación verificada: **{comp.left.display_name}** vs **{comp.right.display_name}**.",
     ]
-    if comp.left.source_mode == "unresolved":
-        lines.append(
-            f"- **{comp.left.display_name}:** No se encontró un inserto oficial publicado en DIGEMID para este producto."
-        )
-    elif comp.left.source_mode == "ambiguous":
-        lines.append(
-            f"- **{comp.left.display_name}:** Presentación ambigua; especifica entre {', '.join(comp.left.ambiguity_options)}."
-        )
-    if comp.right.source_mode == "unresolved":
-        lines.append(
-            f"- **{comp.right.display_name}:** No se encontró un inserto oficial publicado en DIGEMID para este producto."
-        )
-    elif comp.right.source_mode == "ambiguous":
-        lines.append(
-            f"- **{comp.right.display_name}:** Presentación ambigua; especifica entre {', '.join(comp.right.ambiguity_options)}."
+    for product in (comp.left, comp.right):
+        if product.source_mode == "unresolved":
+            lines.append(
+                f"- **{product.display_name}:** No se encontró un inserto oficial publicado en DIGEMID para este producto."
+            )
+        elif product.source_mode == "ambiguous":
+            lines.append(
+                f"- **{product.display_name}:** Presentación ambigua; especifica entre {', '.join(product.ambiguity_options)}."
+            )
+
+    def cited(field_key: str) -> str:
+        row = next((r for r in comp.rows if r.field_key == field_key), None)
+        if row is None:
+            return ""
+        return " · ".join(
+            f"**{product.display_name}**: {cell.value} [{cell.citation_label}]"
+            for product, cell in ((comp.left, row.left), (comp.right, row.right))
+            if cell.status == "cited"
         )
 
-    # Also include key cited highlights with [S#] markers so text-only consumers and follow-ups stay grounded.
-    dose_row = next((r for r in comp.rows if r.field_key == "max_daily_dose"), None)
-    if dose_row is not None and (dose_row.left.status == "cited" or dose_row.right.status == "cited"):
-        parts: list[str] = []
-        if dose_row.left.status == "cited":
-            parts.append(f"**{comp.left.display_name}**: {dose_row.left.value} [{dose_row.left.citation_label}]")
-        if dose_row.right.status == "cited":
-            parts.append(f"**{comp.right.display_name}**: {dose_row.right.value} [{dose_row.right.citation_label}]")
-        if parts:
-            lines.append("Dosis máxima diaria: " + " · ".join(parts) + ".")
-
-    if comp.population_focus == "embarazo":
-        preg_row = next((r for r in comp.rows if r.field_key == "pregnancy"), None)
-        if preg_row is not None:
-            parts = []
-            if preg_row.left.status == "cited":
-                parts.append(f"**{comp.left.display_name}**: {preg_row.left.value} [{preg_row.left.citation_label}]")
-            if preg_row.right.status == "cited":
-                parts.append(f"**{comp.right.display_name}**: {preg_row.right.value} [{preg_row.right.citation_label}]")
-            if parts:
-                lines.append("Embarazo y lactancia: " + " · ".join(parts) + ".")
+    if dose := cited("max_daily_dose"):
+        lines.append(f"Dosis máxima diaria: {dose}.")
+    if comp.population_focus == "embarazo" and (pregnancy := cited("pregnancy")):
+        lines.append(f"Embarazo y lactancia: {pregnancy}.")
 
     return "\n\n".join(lines)

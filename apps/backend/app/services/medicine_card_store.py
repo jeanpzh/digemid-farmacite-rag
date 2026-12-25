@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import json
 import logging
 import re
-import time
 import unicodedata
 from typing import Any, Literal
 
@@ -38,13 +37,6 @@ PopulationScope = Literal[
     "adulto_mayor",
 ]
 FieldStatus = Literal["candidate", "reviewed", "missing", "conflicting", "stale"]
-
-ALLOWLIST_CHAT_INTENTS: tuple[FieldType, ...] = (
-    "active_ingredient",
-    "max_daily_dose",
-    "contraindications",
-    "pregnancy",
-)
 
 _INGREDIENT_SYNONYMS: dict[str, str] = {
     "acetaminofen": "paracetamol",
@@ -82,7 +74,7 @@ _FORMULATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _STRENGTH_RE = re.compile(
-    r"\b(\d+(?:[.,]\d+)?)\s*(mg\s*/\s*(?:\d+\s*)?ml|mg/5\s*ml|mg/ml|mg|g|mcg|%|ml)(?!\w)",
+    r"\b(\d+(?:[.,]\d+)?)\s*(mg\s*/\s*(?:\d+\s*)?ml|mg|g|mcg|%|ml)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -184,10 +176,7 @@ def normalize_text(value: str | None) -> str:
 
 def normalize_ingredient(value: str | None) -> str:
     norm = normalize_text(value)
-    for alias, canonical in _INGREDIENT_SYNONYMS.items():
-        if norm == alias:
-            return canonical
-    return norm
+    return _INGREDIENT_SYNONYMS.get(norm, norm)
 
 
 def normalize_strength(value: str | None) -> str:
@@ -300,8 +289,6 @@ class MedicineCardLookupResult:
     display_name: str | None = None
     answer_text: str | None = None
     citations: list[Citation] = field(default_factory=list)
-    ambiguous_candidates: list[str] = field(default_factory=list)
-    lookup_ms: float = 0.0
 
 
 def invalidate_medicine_cards_for_document(
@@ -502,12 +489,9 @@ class MedicineCardStore:
         is_combination: bool,
         extractor_version: str,
         fields: list[dict[str, Any]],
-        auto_review: bool = False,
-        reviewed_by: str | None = None,
     ) -> dict[str, Any]:
         now = datetime.now(timezone.utc)
         product_key = slugify_product_key(display_name)
-        card_status: CardStatus = "reviewed" if auto_review else "draft"
 
         with self._engine.begin() as conn:
             card_id = conn.execute(
@@ -555,10 +539,10 @@ class MedicineCardStore:
                     "formulation": formulation.strip(),
                     "strength": strength.strip(),
                     "is_combination": bool(is_combination),
-                    "status": card_status,
+                    "status": "draft",
                     "extractor_version": extractor_version,
-                    "reviewed_by": reviewed_by if auto_review else None,
-                    "reviewed_at": now if auto_review else None,
+                    "reviewed_by": None,
+                    "reviewed_at": None,
                     "now": now,
                 },
             ).scalar_one()
@@ -577,12 +561,7 @@ class MedicineCardStore:
                     continue
                 seen_keys.add((f_type, pop))
 
-                raw_status = str(item.get("status") or "candidate")
-                effective_status = (
-                    "reviewed"
-                    if auto_review and raw_status == "candidate"
-                    else raw_status
-                )
+                status = str(item.get("status") or "candidate")
                 conn.execute(
                     text(
                         """
@@ -606,7 +585,7 @@ class MedicineCardStore:
                         "card_id": card_id,
                         "field_type": f_type,
                         "population": pop,
-                        "status": effective_status,
+                        "status": status,
                         "value_text": item.get("value_text"),
                         "numeric_value": item.get("numeric_value"),
                         "unit": item.get("unit"),
@@ -618,8 +597,8 @@ class MedicineCardStore:
                         "source_chunk_id": item.get("source_chunk_id"),
                         "source_excerpt": (item.get("source_excerpt") or filename)[:1000],
                         "reviewer_note": item.get("reviewer_note"),
-                        "reviewed_by": reviewed_by if effective_status == "reviewed" else None,
-                        "reviewed_at": now if effective_status == "reviewed" else None,
+                        "reviewed_by": None,
+                        "reviewed_at": None,
                         "now": now,
                     },
                 )
@@ -785,7 +764,6 @@ class MedicineCardStore:
         safety_level: str = "normal",
     ) -> MedicineCardLookupResult:
         """Resolve standalone allowlisted exact-fact questions against reviewed published cards."""
-        t0 = time.perf_counter()
         if not self._enabled or safety_level == "urgent" or history.strip():
             return MedicineCardLookupResult(status="not_eligible")
 
@@ -799,19 +777,11 @@ class MedicineCardStore:
             logger.warning("Medicine card lookup failed; falling back to RAG", exc_info=True)
             return MedicineCardLookupResult(status="not_eligible")
 
-        if not live_cards:
-            return MedicineCardLookupResult(status="not_eligible", intent=intent)
-
         matches = _resolve_matching_cards(question, live_cards)
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         requested_pop = detect_query_population(question, intent)
 
         if not matches or not _cards_cover_question(question, matches, intent, requested_pop):
-            return MedicineCardLookupResult(
-                status="not_eligible",
-                intent=intent,
-                lookup_ms=elapsed_ms,
-            )
+            return MedicineCardLookupResult(status="not_eligible")
 
         if len(matches) > 1:
             names = [str(c["display_name"]) for c in matches[:5]]
@@ -824,36 +794,22 @@ class MedicineCardStore:
             )
             return MedicineCardLookupResult(
                 status="ambiguous",
-                intent=intent,
                 answer_text=clarification,
-                ambiguous_candidates=names,
-                lookup_ms=elapsed_ms,
             )
 
         card = matches[0]
         selected_field = self._select_reviewed_field(int(card["id"]), intent, requested_pop)
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         if selected_field is None:
-            return MedicineCardLookupResult(
-                status="missing_field",
-                intent=intent,
-                card_id=int(card["id"]),
-                display_name=str(card["display_name"]),
-                lookup_ms=elapsed_ms,
-            )
+            return MedicineCardLookupResult(status="missing_field")
 
         citation = _build_card_citation(card, selected_field)
         answer_text = _format_card_answer(card, selected_field, intent)
         return MedicineCardLookupResult(
             status="hit",
-            intent=intent,
-            card_id=int(card["id"]),
-            field_id=int(selected_field["id"]),
             display_name=str(card["display_name"]),
             answer_text=answer_text,
             citations=[citation],
-            lookup_ms=elapsed_ms,
         )
 
     def _load_live_reviewed_cards(self) -> list[dict[str, Any]]:
@@ -867,7 +823,6 @@ class MedicineCardStore:
                         c.document_id,
                         c.doc_hash,
                         c.filename,
-                        c.product_key,
                         c.display_name,
                         c.active_ingredient,
                         c.secondary_ingredients,
@@ -1132,8 +1087,6 @@ def _format_card_answer(
         "max_daily_dose": "Dosis máxima diaria",
         "contraindications": "Contraindicaciones",
         "pregnancy": "Embarazo y lactancia",
-        "interactions": "Interacciones",
-        "dosage": "Posología",
     }
     pop_labels = {
         "adultos": "adultos",
@@ -1141,11 +1094,10 @@ def _format_card_answer(
         "embarazo": "embarazo",
         "lactancia": "lactancia",
         "adulto_mayor": "adultos mayores",
-        "general": "general",
     }
     title = intent_titles.get(intent, intent)
     pop = str(field_row.get("population") or "general")
-    pop_suffix = f" ({pop_labels[pop]})" if pop in pop_labels and pop != "general" else ""
+    pop_suffix = f" ({pop_labels[pop]})" if pop in pop_labels else ""
     value = str(field_row.get("value_text") or "").strip()
     unit = str(field_row.get("unit") or "").strip()
     qualifier = str(field_row.get("qualifier") or "").strip()

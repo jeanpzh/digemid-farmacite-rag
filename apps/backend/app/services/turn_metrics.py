@@ -1,8 +1,4 @@
-"""Per-turn stage timing and cost estimation (feature #12).
-
-YOU implement the parts marked TODO(you). Their contract is pinned by
-tests/test_turn_metrics.py; run `uv run pytest tests/test_turn_metrics.py -q`.
-"""
+"""Per-turn stage timing and cost estimation."""
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -147,19 +143,18 @@ PER_REQUEST_PRICES_USD: dict[tuple[str, str], float] = {
 def estimate_cost_usd(
     usages: Sequence[ModelUsage],
     prices: dict[tuple[str, str], tuple[float, float]] = PRICES_PER_MILLION,
-    request_prices: dict[tuple[str, str], float] = PER_REQUEST_PRICES_USD,
 ) -> float | None:
     """Estimated USD cost of the given model calls.
 
     Returns None ("unknown") if ANY call has unknown token counts or a model
-    missing from `prices`/`request_prices`: a partial sum would look precise
+    missing from `prices`/`PER_REQUEST_PRICES_USD`: a partial sum would look precise
     but be wrong. An empty list costs 0.0.
     """
     total = 0.0
     for usage in usages:
         key = (usage.provider, usage.model)
-        if usage.requests is not None and key in request_prices:
-            total += usage.requests * request_prices[key]
+        if usage.requests is not None and key in PER_REQUEST_PRICES_USD:
+            total += usage.requests * PER_REQUEST_PRICES_USD[key]
             continue
         if usage.input_tokens is None or usage.output_tokens is None:
             return None

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import logging
-import math
 import re
 from typing import Any, Literal
 
@@ -138,11 +137,7 @@ class CacheGuardSignature:
     exact_key: str
     guard_hash: str
     products: tuple[str, ...]
-    strengths: tuple[str, ...]
-    forms: tuple[str, ...]
-    populations: tuple[str, ...]
     regulatory_ids: tuple[str, ...]
-    intent: str
 
 
 @dataclass(frozen=True)
@@ -199,28 +194,14 @@ def extract_cache_guard_signature(
         exact_key=exact_key,
         guard_hash=guard_hash,
         products=products,
-        strengths=strengths,
-        forms=forms,
-        populations=populations,
         regulatory_ids=reg_ids,
-        intent=intent,
     )
-
-
-def cosine_similarity(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b, strict=True))
-    na = math.sqrt(sum(x * x for x in a))
-    nb = math.sqrt(sum(y * y for y in b))
-    if na == 0.0 or nb == 0.0:
-        return 0.0
-    return dot / (na * nb)
 
 
 def invalidate_collection_cache(
     connection_or_session: Any,
     *,
     collection: str,
-    replaced_doc_hash: str | None = None,
 ) -> int:
     """Bump collection revision and evict stale cache rows inside the publish transaction."""
     new_revision = connection_or_session.execute(
@@ -237,38 +218,19 @@ def invalidate_collection_cache(
         {"collection": collection},
     ).scalar_one()
 
-    if replaced_doc_hash:
-        connection_or_session.execute(
-            text(
-                """
-                DELETE FROM rag.answer_cache
-                WHERE collection = :collection
-                  AND (
-                      collection_revision < :new_revision
-                      OR :doc_hash = ANY(cited_doc_hashes)
-                  )
-                """
-            ),
-            {
-                "collection": collection,
-                "new_revision": int(new_revision),
-                "doc_hash": replaced_doc_hash,
-            },
-        )
-    else:
-        connection_or_session.execute(
-            text(
-                """
-                DELETE FROM rag.answer_cache
-                WHERE collection = :collection
-                  AND collection_revision < :new_revision
-                """
-            ),
-            {
-                "collection": collection,
-                "new_revision": int(new_revision),
-            },
-        )
+    connection_or_session.execute(
+        text(
+            """
+            DELETE FROM rag.answer_cache
+            WHERE collection = :collection
+              AND collection_revision < :new_revision
+            """
+        ),
+        {
+            "collection": collection,
+            "new_revision": int(new_revision),
+        },
+    )
     return int(new_revision)
 
 
@@ -285,28 +247,29 @@ class SemanticAnswerCache:
         *,
         embedding_service: Any | None = None,
         collection: str = settings.vector_collection,
-        pipeline_version: str = "",
+        pipeline_version: str,
         semantic_max_distance: float = settings.semantic_cache_max_distance,
         enabled: bool = settings.semantic_cache_enabled,
     ):
         self._engine = db_engine
         self._embedding_service = embedding_service
         self.collection = collection
-        self.pipeline_version = pipeline_version or (
-            f"{settings.chat_provider}:{settings.model_name}:{settings.retrieval_mode}:{settings.reranker_model}"
-        )
+        self.pipeline_version = pipeline_version
         self.semantic_max_distance = semantic_max_distance
         self.enabled = enabled
 
     def get_collection_revision(self) -> int:
         with self._engine.connect() as connection:
-            rev = connection.execute(
-                text(
-                    "SELECT revision FROM rag.collection_revisions WHERE collection = :collection"
-                ),
-                {"collection": self.collection},
-            ).scalar_one_or_none()
-            return int(rev) if rev is not None else 1
+            return self._read_revision(connection)
+
+    def _read_revision(self, connection: Any) -> int:
+        rev = connection.execute(
+            text(
+                "SELECT revision FROM rag.collection_revisions WHERE collection = :collection"
+            ),
+            {"collection": self.collection},
+        ).scalar_one_or_none()
+        return int(rev) if rev is not None else 1
 
     async def lookup(
         self,
@@ -372,8 +335,6 @@ class SemanticAnswerCache:
             collection=self.collection,
             pipeline_version=self.pipeline_version,
         )
-        if not sig.normalized_question:
-            return False
 
         embedding = query_embedding
         if embedding is None and self._embedding_service is not None and (sig.products or sig.regulatory_ids):
@@ -436,18 +397,8 @@ class SemanticAnswerCache:
 
     async def _embed_query(self, normalized_question: str) -> list[float] | None:
         try:
-            aembed_query = getattr(self._embedding_service, "aembed_query", None)
-            if aembed_query is not None:
-                vec = await aembed_query(normalized_question)
-                return [float(x) for x in vec]
-            aembed_docs = getattr(self._embedding_service, "aembed_documents", None)
-            if aembed_docs is not None:
-                vecs = await aembed_docs([normalized_question])
-                return [float(x) for x in vecs[0]]
-            embed_query = getattr(self._embedding_service, "embed_query", None)
-            if embed_query is not None:
-                vec = await asyncio.to_thread(embed_query, normalized_question)
-                return [float(x) for x in vec]
+            vec = await self._embedding_service.aembed_query(normalized_question)
+            return [float(x) for x in vec]
         except Exception as exc:
             logger.warning("Cache query embedding failed (%s: %s)", type(exc).__name__, exc)
         return None
@@ -473,13 +424,7 @@ class SemanticAnswerCache:
         self, sig: CacheGuardSignature
     ) -> tuple[int, CacheLookupResult | None]:
         with self._engine.begin() as connection:
-            rev = connection.execute(
-                text(
-                    "SELECT revision FROM rag.collection_revisions WHERE collection = :collection"
-                ),
-                {"collection": self.collection},
-            ).scalar_one_or_none()
-            revision = int(rev) if rev is not None else 1
+            revision = self._read_revision(connection)
 
             row = connection.execute(
                 text(
@@ -504,33 +449,38 @@ class SemanticAnswerCache:
             if row is None:
                 return revision, None
 
-            cited_hashes = list(row["cited_doc_hashes"] or [])
-            if not self._verify_citations_published(connection, cited_hashes):
-                connection.execute(
-                    text("DELETE FROM rag.answer_cache WHERE id = :id"),
-                    {"id": row["id"]},
-                )
-                return revision, None
+            return revision, self._finish_hit(connection, row, "exact_hit", 1.0, revision)
 
+    def _finish_hit(
+        self, connection: Any, row: Any, status: CacheStatus, similarity: float, revision: int
+    ) -> CacheLookupResult | None:
+        cited_hashes = list(row["cited_doc_hashes"] or [])
+        if not self._verify_citations_published(connection, cited_hashes):
             connection.execute(
-                text(
-                    """
-                    UPDATE rag.answer_cache
-                    SET hit_count = hit_count + 1, last_hit_at = :now
-                    WHERE id = :id
-                    """
-                ),
-                {"id": row["id"], "now": datetime.now(timezone.utc)},
+                text("DELETE FROM rag.answer_cache WHERE id = :id"),
+                {"id": row["id"]},
             )
-            citations = [Citation.model_validate(c) for c in (row["citations_json"] or [])]
-            return revision, CacheLookupResult(
-                status="exact_hit",
-                answer_text=str(row["answer_text"]),
-                citations=citations,
-                similarity=1.0,
-                collection_revision=revision,
-                entry_id=int(row["id"]),
-            )
+            return None
+
+        connection.execute(
+            text(
+                """
+                UPDATE rag.answer_cache
+                SET hit_count = hit_count + 1, last_hit_at = :now
+                WHERE id = :id
+                """
+            ),
+            {"id": row["id"], "now": datetime.now(timezone.utc)},
+        )
+        citations = [Citation.model_validate(c) for c in (row["citations_json"] or [])]
+        return CacheLookupResult(
+            status=status,
+            answer_text=str(row["answer_text"]),
+            citations=citations,
+            similarity=similarity,
+            collection_revision=revision,
+            entry_id=int(row["id"]),
+        )
 
     def _lookup_semantic_sync(
         self,
@@ -571,33 +521,8 @@ class SemanticAnswerCache:
             if row is None or float(row["distance"]) > self.semantic_max_distance:
                 return None
 
-            cited_hashes = list(row["cited_doc_hashes"] or [])
-            if not self._verify_citations_published(connection, cited_hashes):
-                connection.execute(
-                    text("DELETE FROM rag.answer_cache WHERE id = :id"),
-                    {"id": row["id"]},
-                )
-                return None
-
-            connection.execute(
-                text(
-                    """
-                    UPDATE rag.answer_cache
-                    SET hit_count = hit_count + 1, last_hit_at = :now
-                    WHERE id = :id
-                    """
-                ),
-                {"id": row["id"], "now": datetime.now(timezone.utc)},
-            )
-            citations = [Citation.model_validate(c) for c in (row["citations_json"] or [])]
-            return CacheLookupResult(
-                status="semantic_hit",
-                answer_text=str(row["answer_text"]),
-                citations=citations,
-                similarity=round(1.0 - float(row["distance"]), 4),
-                collection_revision=revision,
-                entry_id=int(row["id"]),
-            )
+            similarity = round(1.0 - float(row["distance"]), 4)
+            return self._finish_hit(connection, row, "semantic_hit", similarity, revision)
 
     def _store_sync(
         self,
@@ -613,13 +538,7 @@ class SemanticAnswerCache:
 
         with self._engine.begin() as connection:
             # Guard against stale in-flight requests trying to populate after a publish committed.
-            current_rev = connection.execute(
-                text(
-                    "SELECT revision FROM rag.collection_revisions WHERE collection = :collection"
-                ),
-                {"collection": self.collection},
-            ).scalar_one_or_none()
-            live_revision = int(current_rev) if current_rev is not None else 1
+            live_revision = self._read_revision(connection)
             if live_revision != expected_revision:
                 logger.info(
                     "Skipped stale cache write: expected_revision=%d live_revision=%d",

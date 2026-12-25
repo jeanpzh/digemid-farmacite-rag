@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator, Sequence
 import re
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol
 
 from langchain_core.documents import Document
 from langchain_core.messages import BaseMessage
@@ -39,17 +39,14 @@ _REWRITE_FAILED_TEXT = (
 )
 
 
-@runtime_checkable
 class DocumentRetriever(Protocol):
     async def ainvoke(self, query: str, *, history: str = "") -> list[Document]: ...
 
 
-@runtime_checkable
 class ContextFormatter(Protocol):
     def build(self, documents: list[Document]) -> str: ...
 
 
-@runtime_checkable
 class AnswerStreamer(Protocol):
     def stream(
         self,
@@ -383,11 +380,10 @@ class ChatService:
             generated_parts: list[str] = []
             with clock.stage("generation"):
                 async for chunk in stream_with_ttft(answer_stream):
-                    if chunk:
-                        clock.mark("first_token")
-                        text_chunk = str(chunk)
-                        generated_parts.append(text_chunk)
-                        yield TextDelta(text=text_chunk)
+                    clock.mark("first_token")
+                    text_chunk = str(chunk)
+                    generated_parts.append(text_chunk)
+                    yield TextDelta(text=text_chunk)
 
             if (
                 is_standard_spanish

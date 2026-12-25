@@ -10,16 +10,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import re
 from collections.abc import Sequence
 from typing import Any
 
 from langchain_core.prompts import PromptTemplate
 from pydantic import BaseModel, Field
 
+from app.services.citation_verifier import _strip_citations
+from app.services.query_router import _select_structured_method
+
 logger = logging.getLogger(__name__)
 
-CITATION_TAG_RE = re.compile(r"\[S\d+\]")
 REFUSAL_PHRASES = (
     "no encontré evidencia suficiente",
     "no tengo suficiente información",
@@ -187,16 +188,6 @@ def _format_contexts(contexts: Sequence[str]) -> str:
     )
 
 
-def _strip_citations(answer: str) -> str:
-    return " ".join(CITATION_TAG_RE.sub("", answer).split())
-
-
-def _structured_method(model: Any) -> tuple[str, dict[str, Any]]:
-    if type(model).__name__ == "ChatGroq":
-        return "json_schema", {"strict": True}
-    return "function_calling", {}
-
-
 class RagasEvaluator:
     """Computes native RAGAS scores using a structured judge LLM and embeddings."""
 
@@ -220,7 +211,7 @@ class RagasEvaluator:
 
     def _structured(self, schema: type[BaseModel]) -> Any:
         if schema not in self._structured_cache:
-            method, kwargs = _structured_method(self.judge_model)
+            method, kwargs = _select_structured_method(self.judge_model)
             self._structured_cache[schema] = self.judge_model.with_structured_output(
                 schema,
                 method=method,

@@ -1,5 +1,3 @@
-from typing import Any
-
 from langchain_core.prompts import PromptTemplate
 
 from app.configs.prompts import ANSWER_PROMPT
@@ -9,26 +7,6 @@ from app.services.turn_metrics import (
     extract_token_usage,
     infer_model_identity,
 )
-
-
-def _chunk_text(chunk: Any) -> str:
-    if isinstance(chunk, str):
-        return chunk
-    text_attr = getattr(chunk, "text", None)
-    if isinstance(text_attr, str):
-        return text_attr
-    content = getattr(chunk, "content", None)
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict) and block.get("type") == "text":
-                parts.append(str(block.get("text", "")))
-        return "".join(parts)
-    return ""
 
 
 class ResponseGenerator:
@@ -58,7 +36,7 @@ class ResponseGenerator:
                     input_tokens = chunk_in
                 if chunk_out is not None:
                     output_tokens = chunk_out
-                text = _chunk_text(chunk)
+                text = chunk.text
                 if text:
                     yield text
         finally:

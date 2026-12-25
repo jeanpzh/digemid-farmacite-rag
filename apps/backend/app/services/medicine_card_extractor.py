@@ -8,13 +8,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from app.services.medicine_card_store import (
+    FieldType,
     MedicineCardStore,
+    PopulationScope,
     normalize_formulation,
     normalize_text,
 )
+from app.services.query_router import _select_structured_method, parse_json_reply
 
 logger = logging.getLogger(__name__)
 
@@ -40,22 +43,8 @@ REGLAS ESTRICTAS:
 
 
 class ExtractedFieldCandidate(BaseModel):
-    field_type: Literal[
-        "active_ingredient",
-        "max_daily_dose",
-        "contraindications",
-        "pregnancy",
-        "interactions",
-        "dosage",
-    ]
-    population: Literal[
-        "general",
-        "adultos",
-        "pediatrico",
-        "embarazo",
-        "lactancia",
-        "adulto_mayor",
-    ] = "general"
+    field_type: FieldType
+    population: PopulationScope = "general"
     status: Literal["candidate", "missing", "conflicting"] = "candidate"
     value_text: str = Field(
         default="",
@@ -124,18 +113,17 @@ def _select_extraction_chunks(chunks: list[dict[str, Any]], *, max_chars: int = 
     used_ids: set[str] = set()
     budget = 0
 
-    def _try_add(ch: dict[str, Any]) -> bool:
+    def _try_add(ch: dict[str, Any]) -> None:
         nonlocal budget
         cid = str(ch["chunk_id"])
         if cid in used_ids:
-            return False
+            return
         text_len = len(ch["content"]) + 40
         if budget + text_len > max_chars and selected:
-            return False
+            return
         used_ids.add(cid)
         selected.append(ch)
         budget += text_len
-        return True
 
     # Always include page 1 and 2 chunks first (composition, dosing tables, indications).
     for ch in chunks:
@@ -158,20 +146,10 @@ def _select_extraction_chunks(chunks: list[dict[str, Any]], *, max_chars: int = 
 def _anchor_field_to_chunk(
     field_item: ExtractedFieldCandidate,
     chunks: list[dict[str, Any]],
-) -> tuple[int, str | None, str]:
+) -> tuple[int, str, str]:
     """Verify page provenance and anchor source_chunk_id + excerpt against real document chunks."""
-    if not chunks:
-        return max(1, field_item.source_page), None, field_item.source_excerpt or ""
-
-    valid_pages = {int(c["page"]) for c in chunks}
-    excerpt_tokens = {
-        tok
-        for tok in re.findall(r"[a-z0-9]{4,}", normalize_text(field_item.source_excerpt))
-    }
-    value_tokens = {
-        tok
-        for tok in re.findall(r"[a-z0-9]{4,}", normalize_text(field_item.value_text))
-    }
+    excerpt_tokens = set(re.findall(r"[a-z0-9]{4,}", normalize_text(field_item.source_excerpt)))
+    value_tokens = set(re.findall(r"[a-z0-9]{4,}", normalize_text(field_item.value_text)))
     probe_tokens = excerpt_tokens or value_tokens
 
     def _score_chunk(ch: dict[str, Any]) -> tuple[int, int]:
@@ -191,8 +169,6 @@ def _anchor_field_to_chunk(
         # Prefer the LLM-cited page unless another page has dramatically better lexical overlap.
         if same_score >= max(2, int(overall_score * 0.7)):
             chosen = best_same
-    elif field_item.source_page not in valid_pages:
-        chosen = best_overall
 
     # Users read the excerpt as a quote from the leaflet, so it must be one. When the model
     # paraphrased or invented it, show the real passage instead.
@@ -235,6 +211,36 @@ def is_value_in_document(value_text: str, chunks: list[dict[str, Any]]) -> bool:
     return sum(tok in document_words for tok in tokens) * 2 >= len(tokens)
 
 
+def load_document_chunks(conn: Connection, collection: str, doc_hash: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        text(
+            """
+            SELECT
+                langchain_id::text AS chunk_id,
+                content,
+                COALESCE(page, (langchain_metadata->>'page')::int, 0) + 1 AS page_1based,
+                COALESCE(start_index, (langchain_metadata->>'start_index')::int, 0) AS start_index
+            FROM rag.langchain_embeddings
+            WHERE collection = :collection
+              AND doc_hash = :doc_hash
+            ORDER BY page_1based ASC, start_index ASC
+            """
+        ),
+        {"collection": collection, "doc_hash": doc_hash},
+    ).mappings().all()
+
+    return [
+        {
+            "chunk_id": str(r["chunk_id"]),
+            "content": str(r["content"]),
+            "page": max(1, int(r["page_1based"])),
+            "start_index": int(r["start_index"]),
+        }
+        for r in rows
+        if str(r["content"]).strip()
+    ]
+
+
 class MedicineCardExtractor:
     """Extracts typed medicine card candidates from published DIGEMID chunks via Bedrock."""
 
@@ -245,31 +251,19 @@ class MedicineCardExtractor:
         model: Any,
         card_store: MedicineCardStore,
         collection: str = "digemid",
-        extractor_version: str = EXTRACTOR_VERSION,
     ):
         self._engine = db_engine
         self._model = model
         self._card_store = card_store
         self._collection = collection
-        self._extractor_version = extractor_version
         self._structured_model: Any | None = None
 
     def _get_structured_model(self) -> Any:
         if self._structured_model is None:
-            class_name = type(self._model).__name__
-            if class_name == "ChatGroq":
-                self._structured_model = self._model.with_structured_output(
-                    ExtractedMedicineCard,
-                    method="json_schema",
-                    include_raw=True,
-                    strict=True,
-                )
-            else:
-                self._structured_model = self._model.with_structured_output(
-                    ExtractedMedicineCard,
-                    method="function_calling",
-                    include_raw=True,
-                )
+            method, kwargs = _select_structured_method(self._model)
+            self._structured_model = self._model.with_structured_output(
+                ExtractedMedicineCard, method=method, include_raw=True, **kwargs
+            )
         return self._structured_model
 
     def _load_document_and_chunks(self, document_id: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -289,33 +283,7 @@ class MedicineCardExtractor:
             if doc["publication"] != "published":
                 raise ValueError("Solo se pueden extraer fichas desde documentos publicados.")
 
-            rows = conn.execute(
-                text(
-                    """
-                    SELECT
-                        langchain_id::text AS chunk_id,
-                        content,
-                        COALESCE(page, (langchain_metadata->>'page')::int, 0) + 1 AS page_1based,
-                        COALESCE(start_index, (langchain_metadata->>'start_index')::int, 0) AS start_index
-                    FROM rag.langchain_embeddings
-                    WHERE collection = :collection
-                      AND doc_hash = :doc_hash
-                    ORDER BY page_1based ASC, start_index ASC
-                    """
-                ),
-                {"collection": self._collection, "doc_hash": doc["doc_hash"]},
-            ).mappings().all()
-
-        chunks = [
-            {
-                "chunk_id": str(r["chunk_id"]),
-                "content": str(r["content"]),
-                "page": max(1, int(r["page_1based"])),
-                "start_index": int(r["start_index"]),
-            }
-            for r in rows
-            if str(r["content"]).strip()
-        ]
+            chunks = load_document_chunks(conn, self._collection, doc["doc_hash"])
         if not chunks:
             raise ValueError("El documento publicado no tiene fragmentos indexados.")
         return dict(doc), chunks
@@ -324,9 +292,10 @@ class MedicineCardExtractor:
         self,
         document_id: int,
         *,
-        auto_review: bool = False,
-        reviewed_by: str | None = None,
+        auto_review: Literal[False] = False,
     ) -> dict[str, Any]:
+        if auto_review:
+            raise ValueError("Las fichas extraídas requieren revisión manual.")
         doc, all_chunks = self._load_document_and_chunks(document_id)
         selected = _select_extraction_chunks(all_chunks)
         context_block = "\n\n".join(
@@ -352,8 +321,6 @@ class MedicineCardExtractor:
                             raise ValueError(
                                 f"Structured output returned None (parsing_error={response.get('parsing_error')})"
                             )
-                    if parsed is None:
-                        raise ValueError("Structured output returned None")
                     extracted = (
                         parsed
                         if isinstance(parsed, ExtractedMedicineCard)
@@ -370,16 +337,7 @@ class MedicineCardExtractor:
                         f"que cumpla exactamente este JSON Schema:\n{schema_json}"
                     )
                     raw_msg = await self._model.ainvoke(json_prompt)
-                    raw_text = str(getattr(raw_msg, "content", raw_msg)).strip()
-                    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", raw_text, re.DOTALL)
-                    if fenced:
-                        raw_text = fenced.group(1)
-                    else:
-                        start = raw_text.find("{")
-                        end = raw_text.rfind("}")
-                        if start != -1 and end > start:
-                            raw_text = raw_text[start : end + 1]
-                    extracted = ExtractedMedicineCard.model_validate_json(raw_text)
+                    extracted = parse_json_reply(raw_msg, ExtractedMedicineCard)
                 break
             except Exception as exc:
                 last_error = exc
@@ -392,8 +350,35 @@ class MedicineCardExtractor:
         if extracted is None:
             raise ValueError(f"No se pudo extraer la ficha estructurada: {last_error}")
 
+        raw_primary = extracted.active_ingredient.strip().lower()
+        secondary = [s.strip().lower() for s in extracted.secondary_ingredients if s.strip()]
+        if "+" in raw_primary or " / " in raw_primary:
+            parts = [p.strip() for p in re.split(r"\s*(?:\+|/)\s*", raw_primary) if p.strip()]
+            if parts:
+                raw_primary = parts[0]
+                for extra in parts[1:]:
+                    if extra not in secondary:
+                        secondary.append(extra)
+
+        fields = extracted.fields
+        if not any(f.field_type == "active_ingredient" and f.value_text.strip() for f in fields):
+            comp_value = (
+                f"{extracted.display_name} ({raw_primary}"
+                + (f" + {' + '.join(secondary)}" if secondary else "")
+                + (f", {extracted.strength}" if extracted.strength else "")
+                + ")"
+            )
+            fallback = ExtractedFieldCandidate(
+                field_type="active_ingredient",
+                value_text=comp_value,
+                qualifier=f"Presentación: {extracted.formulation} {extracted.strength}".strip(),
+                source_page=1,
+                source_excerpt=raw_primary,
+            )
+            fields = [fallback, *(f for f in fields if f.field_type != "active_ingredient")]
+
         grounded_fields: list[dict[str, Any]] = []
-        for candidate in extracted.fields:
+        for candidate in fields:
             page_num, chunk_id, excerpt = _anchor_field_to_chunk(candidate, all_chunks)
             status = candidate.status
             if status == "candidate" and not candidate.value_text.strip():
@@ -418,51 +403,6 @@ class MedicineCardExtractor:
                 }
             )
 
-        raw_primary = extracted.active_ingredient.strip().lower()
-        secondary = [s.strip().lower() for s in extracted.secondary_ingredients if s.strip()]
-        if "+" in raw_primary or " / " in raw_primary:
-            parts = [p.strip() for p in re.split(r"\s*(?:\+|/)\s*", raw_primary) if p.strip()]
-            if parts:
-                raw_primary = parts[0]
-                for extra in parts[1:]:
-                    if extra not in secondary:
-                        secondary.append(extra)
-
-        if not any(f["field_type"] == "active_ingredient" and f.get("value_text") for f in grounded_fields):
-            grounded_fields = [f for f in grounded_fields if f["field_type"] != "active_ingredient"]
-            comp_value = (
-                f"{extracted.display_name} ({raw_primary}"
-                + (f" + {' + '.join(secondary)}" if secondary else "")
-                + (f", {extracted.strength}" if extracted.strength else "")
-                + ")"
-            )
-            page_num, chunk_id, excerpt = _anchor_field_to_chunk(
-                ExtractedFieldCandidate(
-                    field_type="active_ingredient",
-                    population="general",
-                    status="candidate",
-                    value_text=comp_value,
-                    source_page=1,
-                    source_excerpt=raw_primary,
-                ),
-                all_chunks,
-            )
-            grounded_fields.insert(
-                0,
-                {
-                    "field_type": "active_ingredient",
-                    "population": "general",
-                    "status": "candidate",
-                    "value_text": comp_value,
-                    "numeric_value": None,
-                    "unit": None,
-                    "qualifier": f"Presentación: {extracted.formulation} {extracted.strength}".strip(),
-                    "source_page": page_num,
-                    "source_chunk_id": chunk_id,
-                    "source_excerpt": excerpt,
-                },
-            )
-
         is_combo = bool(extracted.is_combination or len(secondary) > 0)
         return self._card_store.upsert_extracted_card(
             document_id=int(doc["id"]),
@@ -474,8 +414,6 @@ class MedicineCardExtractor:
             formulation=normalize_formulation(extracted.formulation) or extracted.formulation.strip().lower(),
             strength=extracted.strength.strip(),
             is_combination=is_combo,
-            extractor_version=self._extractor_version,
+            extractor_version=EXTRACTOR_VERSION,
             fields=grounded_fields,
-            auto_review=auto_review,
-            reviewed_by=reviewed_by,
         )

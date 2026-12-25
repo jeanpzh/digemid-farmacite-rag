@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -77,14 +76,6 @@ eval_results_table = Table(
 )
 
 
-def _serialize_row(row: dict[str, Any]) -> dict[str, Any]:
-    serialized = dict(row)
-    created_at = serialized.get("created_at")
-    if isinstance(created_at, datetime):
-        serialized["created_at"] = created_at.isoformat()
-    return serialized
-
-
 class EvalStore:
     def __init__(self, db_engine: Engine):
         self._engine = db_engine
@@ -117,7 +108,7 @@ class EvalStore:
         )
         with self._engine.connect() as connection:
             rows = connection.execute(statement).mappings().all()
-            return [_serialize_row(dict(row)) for row in rows]
+            return [dict(row) for row in rows]
 
     def get_run_detail(self, run_id: int) -> dict[str, Any] | None:
         run_stmt = select(eval_runs_table).where(eval_runs_table.c.id == run_id)
@@ -132,6 +123,6 @@ class EvalStore:
                 return None
             result_rows = connection.execute(results_stmt).mappings().all()
             return {
-                "run": _serialize_row(dict(run_row)),
-                "results": [_serialize_row(dict(row)) for row in result_rows],
+                "run": dict(run_row),
+                "results": [dict(row) for row in result_rows],
             }

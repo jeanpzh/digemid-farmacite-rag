@@ -23,14 +23,11 @@ class DocumentFileService:
         self,
         metadata_engine,
         storage_client_factory: Callable[[], object] | None = None,
-        *,
-        bucket: str | None = None,
-        collection: str = settings.vector_collection,
     ):
         self._metadata_engine = metadata_engine
         self._storage_client_factory = storage_client_factory or _default_storage_client
-        self._bucket = bucket or os.getenv("SUPABASE_STORAGE_BUCKET", "documents")
-        self._collection = collection
+        self._bucket = os.getenv("SUPABASE_STORAGE_BUCKET", "documents")
+        self._collection = settings.vector_collection
 
     async def get_pdf_url(
         self,

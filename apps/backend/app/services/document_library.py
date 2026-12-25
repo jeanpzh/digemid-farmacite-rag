@@ -188,12 +188,8 @@ def publish_document(
         document.updated_at = now
 
         # Atomically bump collection revision and evict stale cache entries in the same tx.
-        invalidate_collection_cache(
-            session,
-            collection=collection,
-            replaced_doc_hash=replaced_doc_hash,
-        )
-        if replaces_id is not None or replaced_doc_hash is not None:
+        invalidate_collection_cache(session, collection=collection)
+        if replaces_id is not None:
             invalidate_medicine_cards_for_document(
                 session,
                 collection=collection,

@@ -1,7 +1,8 @@
 """Structured LLM router that resolves conversational references into one search route."""
 
 import logging
-from typing import Any
+import re
+from typing import Any, TypeVar
 
 from langchain_core.prompts import PromptTemplate
 from langsmith import traceable
@@ -45,6 +46,22 @@ def _select_structured_method(model: Any) -> tuple[str, dict[str, Any]]:
     return "function_calling", {}
 
 
+_Schema = TypeVar("_Schema", bound=BaseModel)
+
+
+def parse_json_reply(raw_msg: Any, schema: type[_Schema]) -> _Schema:
+    raw_text = str(getattr(raw_msg, "content", raw_msg)).strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", raw_text, re.DOTALL)
+    if fenced:
+        raw_text = fenced.group(1)
+    else:
+        start = raw_text.find("{")
+        end = raw_text.rfind("}")
+        if start != -1 and end > start:
+            raw_text = raw_text[start : end + 1]
+    return schema.model_validate_json(raw_text)
+
+
 def _normalize_route(raw: QueryRoute | dict[str, Any], fallback_question: str) -> QueryRoute:
     route = raw if isinstance(raw, QueryRoute) else QueryRoute.model_validate(raw)
     raw_query = route.search_query.strip()
@@ -72,20 +89,14 @@ class QueryRouter:
         self,
         model: Any,
         prompt: PromptTemplate = QUERY_ROUTER_PROMPT,
-        *,
-        structured_method: str | None = None,
     ):
         self.model = model
         self.prompt = prompt
-        self._structured_method = structured_method
         self._structured_model: Any | None = None
 
     def _get_structured_model(self) -> Any:
         if self._structured_model is None:
-            if self._structured_method is not None:
-                method, kwargs = self._structured_method, {}
-            else:
-                method, kwargs = _select_structured_method(self.model)
+            method, kwargs = _select_structured_method(self.model)
             self._structured_model = self.model.with_structured_output(
                 QueryRoute,
                 method=method,
