@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from langchain_core.messages import HumanMessage
+import pytest
 
 from app.adapters.vercel_ai_stream import VercelAIStream
 from app.schemas.chat_events import (
@@ -47,6 +48,26 @@ LEFT_PRODUCT = ComparedProduct(
     filename="PARACETAMOL500_Tableta.pdf",
     source_mode="medicine_card",
 )
+
+
+@pytest.mark.parametrize(
+    ("context", "expected"),
+    [
+        ("para lactantes", "pediatrico"),
+        ("para 12 kg", "pediatrico"),
+        ("si estoy amamantando", "embarazo"),
+        ("para gestantes", "embarazo"),
+        ("para adolescentes", "adultos"),
+        ("en suspensión", "pediatrico"),
+        ("en suspension", "pediatrico"),
+        ("en suspensión para adultos", "adultos"),
+        ("", "general"),
+    ],
+)
+def test_comparison_population_focus(context, expected):
+    request = parse_comparison_request(f"Compara paracetamol vs ibuprofeno {context}")
+    assert request is not None
+    assert request.population_focus == expected
 
 
 def test_parse_comparison_request_handles_vs_entre_and_positional_followups():

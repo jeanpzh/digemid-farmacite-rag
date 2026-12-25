@@ -96,6 +96,38 @@ def _sample_cards() -> list[dict[str, Any]]:
     ]
 
 
+@pytest.mark.parametrize("status", ["candidate", "missing", "conflicting", "reviewed"])
+def test_extraction_cannot_grant_human_review(status, monkeypatch):
+    engine = MagicMock()
+    conn = engine.begin.return_value.__enter__.return_value
+    conn.execute.return_value.scalar_one.return_value = 1
+    store = MedicineCardStore(engine)
+    monkeypatch.setattr(store, "get_card", lambda card_id: {"id": card_id})
+    card = _sample_cards()[0].copy()
+    for key in ("id", "product_key", "source_url"):
+        card.pop(key)
+    field = {
+        "field_type": "active_ingredient",
+        "status": status,
+        "reviewer_note": "approved",
+        "reviewed_by": "model",
+        "reviewed_at": "2026-01-01",
+    }
+
+    if status == "reviewed":
+        with pytest.raises(ValueError, match="revisión manual"):
+            store.upsert_extracted_card(**card, extractor_version="test", fields=[field])
+        assert not any("INSERT INTO rag.medicine_card_fields" in str(call.args[0])
+                       for call in conn.execute.call_args_list)
+        return
+
+    store.upsert_extracted_card(**card, extractor_version="test", fields=[field])
+    statement, params = conn.execute.call_args.args
+    assert "INSERT INTO rag.medicine_card_fields" in str(statement)
+    assert params["status"] == status
+    assert not {"reviewer_note", "reviewed_by", "reviewed_at"} & params.keys()
+
+
 def test_detect_allowlist_intent_accepts_single_factual_intents_and_rejects_comparisons():
     assert detect_allowlist_intent("¿Cuál es el principio activo de Dimenhidrinato 50 mg?") == "active_ingredient"
     assert detect_allowlist_intent("¿Se puede usar paracetamol 500 mg en el embarazo?") == "pregnancy"
