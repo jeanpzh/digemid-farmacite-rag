@@ -21,3 +21,6 @@ apps/backend/data/
 # IDE files
 .vscode/
 .idea/
+
+# Browser tool logs
+.playwright-mcp/
