@@ -13,7 +13,7 @@ Ask about an over-the-counter medicine sold in Peru and get an answer in Spanish
 
 **[Try the live demo](https://rag.jeanpzh.dev)**. It replays answers recorded from the real system, so it needs no account and no API keys.
 
-> For consulting documents only. It does not replace medical advice. In an emergency in Peru, call **SAMU 106** or **Bomberos 116**.
+> For consulting documents only. It does not replace medical advice. In an emergency in Peru, call **SAMU 106**, **Bomberos 116** or **Línea 113 Salud (MINSA)**.
 
 ## The problem
 
