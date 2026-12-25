@@ -94,7 +94,6 @@ def create_client(service: FakeDocumentFileService) -> TestClient:
 def test_document_file_service_creates_signed_url_for_storage_key():
     storage = FakeStorageClient()
     service = DocumentFileService(
-        collection="digemid",
         metadata_engine=FakeEngine({"storage_key": "digemid/hash.pdf"}),
         storage_client_factory=lambda: storage,
     )
