@@ -19,6 +19,7 @@ from sqlalchemy import text
 
 from app.db import engine
 from app.infraestructure.llm import create_model
+from app.services.golden_evaluation import _percentile
 from app.services.medicine_card_store import normalize_text
 from app.settings import settings
 
@@ -68,26 +69,8 @@ AGENT_BENCHMARK_CASES: list[dict[str, Any]] = [
 ]
 
 
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
-
-
 def _extract_mcp_json(call_result: Any) -> dict[str, Any]:
-    sc = getattr(call_result, "structured_content", None) or getattr(call_result, "structuredContent", None)
-    if sc is not None:
-        if isinstance(sc, dict) and "result" in sc and isinstance(sc["result"], dict):
-            return sc["result"]
-        if isinstance(sc, dict):
-            return sc
-    for item in getattr(call_result, "content", []) or []:
-        txt = getattr(item, "text", None)
-        if txt:
-            return json.loads(txt)
-    return {}
+    return call_result.structured_content or {}
 
 
 async def _ask_llm(model: Any, prompt: str) -> str:

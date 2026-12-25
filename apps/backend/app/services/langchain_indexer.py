@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import tempfile
 from hashlib import sha256
@@ -8,38 +7,28 @@ from typing import Callable, Iterable, Iterator, TypeVar
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_postgres import Column as VectorColumn, PGEngine
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import Column, Engine, Integer, MetaData, Table, Text, create_engine, delete
 from sqlalchemy.dialects.postgresql import JSONB, insert
 
 from app.services.layout_parser import (
+    CHUNK_OVERLAP as CHUNK_OVERLAP,
+    CHUNK_SIZE as CHUNK_SIZE,
     LAYOUT_PARSER_VERSION,
     PYPDF_PARSER_VERSION,
+    SPLITTER,
     LayoutParseResult,
     parse_pdf_with_layout,
 )
-from app.settings import PdfParserMode, settings
+from app.settings import EMBEDDING_DIMENSION, VECTOR_SCHEMA, VECTOR_TABLE, settings
 
 logger = logging.getLogger(__name__)
 
-
-async def close_pg_engine(engine: PGEngine) -> None:
-    """Dispose a PGEngine and its async pool."""
-    await engine.close()
-
-VECTOR_SCHEMA = "rag"
-VECTOR_TABLE = "langchain_embeddings"
-EMBEDDING_DIMENSION = 1024
 PARSER_VERSION = (
     LAYOUT_PARSER_VERSION
     if settings.pdf_parser_mode == "layout"
     else PYPDF_PARSER_VERSION
 )
-METADATA_COLUMNS = ["collection", "doc_hash", "page", "start_index"]
-CHUNK_SIZE = 1_000
-CHUNK_OVERLAP = 150
 EMBEDDING_BATCH_SIZE = 32
 DB_WRITE_BATCH_SIZE = 200
 
@@ -59,15 +48,6 @@ embedding_table = Table(
 )
 
 T = TypeVar("T")
-
-SPLITTER = RecursiveCharacterTextSplitter(
-    separators=["\n\n", "\n", " ", ""],
-    chunk_size=CHUNK_SIZE,
-    chunk_overlap=CHUNK_OVERLAP,
-    add_start_index=True,
-    strip_whitespace=True,
-)
-
 
 def chunk_id(collection: str, doc_hash: str, document: Document) -> str:
     page = document.metadata.get("page", 0)
@@ -154,8 +134,6 @@ def make_layout_chunk_documents(
 
 
 def batch_items(items: list[T], size: int) -> Iterator[list[T]]:
-    if size < 1:
-        raise ValueError("batch size must be positive")
     for start in range(0, len(items), size):
         yield items[start : start + size]
 
@@ -199,7 +177,6 @@ class LangChainIndexer:
         database_url: str,
         embedding_service: Embeddings,
         db_engine: Engine | None = None,
-        parser_mode: PdfParserMode = settings.pdf_parser_mode,
     ):
         self.db_engine = db_engine or create_engine(
             database_url,
@@ -209,7 +186,6 @@ class LangChainIndexer:
         )
         self.owns_db_engine = db_engine is None
         self.embedding_service = embedding_service
-        self.parser_mode: PdfParserMode = parser_mode
 
     def index_pdf(
         self,
@@ -225,8 +201,7 @@ class LangChainIndexer:
         raw_text = ""
         page_count = 0
 
-        parser_mode = getattr(self, "parser_mode", settings.pdf_parser_mode)
-        if parser_mode == "layout":
+        if settings.pdf_parser_mode == "layout":
             try:
                 parsed = parse_pdf_with_layout(contents)
                 chunks = make_layout_chunk_documents(
@@ -267,7 +242,7 @@ class LangChainIndexer:
         logger.info(
             "Loaded PDF filename=%s parser=%s pages=%d chunks=%d",
             filename,
-            parser_mode,
+            settings.pdf_parser_mode,
             page_count,
             len(chunks),
         )
@@ -330,26 +305,3 @@ class LangChainIndexer:
     def close(self) -> None:
         if self.owns_db_engine:
             self.db_engine.dispose()
-
-
-def initialize_vector_table(database_url: str) -> None:
-    engine = PGEngine.from_connection_string(
-        url=database_url,
-        pool_size=1,
-        max_overflow=0,
-    )
-    try:
-        engine.init_vectorstore_table(
-            table_name=VECTOR_TABLE,
-            schema_name=VECTOR_SCHEMA,
-            vector_size=EMBEDDING_DIMENSION,
-            id_column=VectorColumn("langchain_id", "TEXT", nullable=False),
-            metadata_columns=[
-                VectorColumn("collection", "TEXT"),
-                VectorColumn("doc_hash", "TEXT"),
-                VectorColumn("page", "INTEGER"),
-                VectorColumn("start_index", "INTEGER"),
-            ],
-        )
-    finally:
-        asyncio.run(close_pg_engine(engine))

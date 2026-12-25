@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from collections.abc import AsyncIterator
 from uuid import uuid4
@@ -18,11 +17,9 @@ from app.schemas.rag_stream import (
     ComparisonEvent,
     ErrorEvent,
     FinishEvent,
-    RetrievalStatus,
     RetrievalStatusEvent,
     SafetyTriageEvent,
     StartEvent,
-    StreamCitation,
     TextDeltaEvent,
     TextEndEvent,
     TextStartEvent,
@@ -68,26 +65,10 @@ class VercelAIStream:
                 if isinstance(event, ConversationStarted):
                     continue
                 if isinstance(event, RetrievalStatusChanged):
-                    yield encode_event(
-                        RetrievalStatusEvent(
-                            data=RetrievalStatus(
-                                phase=event.phase,
-                                state=event.state,
-                                label=event.label,
-                            )
-                        )
-                    )
+                    yield encode_event(RetrievalStatusEvent(data=event))
                 elif isinstance(event, CitationsAvailable):
                     for citation in event.citations:
-                        stream_citation = StreamCitation.model_validate(
-                            citation.model_dump()
-                        )
-                        yield encode_event(
-                            CitationEvent(
-                                id=stream_citation.id,
-                                data=stream_citation,
-                            )
-                        )
+                        yield encode_event(CitationEvent(id=citation.id, data=citation))
                 elif isinstance(event, TextDelta):
                     if not event.text:
                         continue
@@ -111,8 +92,6 @@ class VercelAIStream:
                     )
                 else:
                     raise TypeError(f"Unsupported chat event: {type(event)!r}")
-        except asyncio.CancelledError:
-            raise
         except Exception:
             if text_started:
                 yield encode_event(TextEndEvent(id=text_id))

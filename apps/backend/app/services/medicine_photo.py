@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
 import logging
 import re
 import time
@@ -20,14 +19,17 @@ from app.services.medicine_card_store import (
     MedicineCardStore,
     base_ingredient,
     contains_strength,
-    extract_query_formulation,
     extract_query_strengths,
     normalize_formulation,
     normalize_ingredient,
     normalize_strength,
     normalize_text,
 )
-from app.services.medicine_comparison import _LEGAL_PREFIXES, _parse_filename_profile
+from app.services.medicine_comparison import (
+    _LEGAL_PREFIXES,
+    _parse_filename_profile,
+    load_published_documents,
+)
 from app.services.turn_metrics import estimate_cost_usd
 from app.settings import settings
 
@@ -194,6 +196,7 @@ def _extract_registration_doc_hashes(
             ).scalars().all()
         return {str(h) for h in rows}
     except Exception:
+        logger.warning("Registration lookup failed", exc_info=True)
         return set()
 
 
@@ -415,14 +418,13 @@ class MedicinePhotoService:
         collection: str = "digemid",
         vision_model_id: str | None = None,
         region_name: str | None = None,
-        bedrock_client: Any | None = None,
     ):
         self._engine = db_engine
         self._card_store = card_store
         self._collection = collection
         self._vision_model_id = vision_model_id or settings.vision_model_name
         self._region_name = region_name or settings.aws_region
-        self._bedrock_client = bedrock_client
+        self._bedrock_client = None
 
     def _get_client(self) -> Any:
         if self._bedrock_client is None:
@@ -439,20 +441,7 @@ class MedicinePhotoService:
         reviewed_cards = self._card_store._load_live_reviewed_cards()
         cards_by_doc_id = {int(c["document_id"]): c for c in reviewed_cards}
 
-        with self._engine.connect() as conn:
-            docs = conn.execute(
-                text(
-                    """
-                    SELECT id, doc_hash, filename, source_url
-                    FROM rag.documents
-                    WHERE collection = :collection
-                      AND publication = 'published'
-                      AND status = 'indexed'
-                    ORDER BY filename ASC
-                    """
-                ),
-                {"collection": self._collection},
-            ).mappings().all()
+        docs = load_published_documents(self._engine, self._collection)
 
         catalog: list[dict[str, Any]] = []
         for doc in docs:
@@ -610,15 +599,19 @@ class MedicinePhotoService:
         clean_jpeg, _, _ = sanitize_photo_bytes(raw_bytes)
         extracted, usages = self._transcribe_image_with_bedrock(clean_jpeg)
 
+        return self._respond(extracted, t0, estimate_cost_usd(usages), self._vision_model_id)
+
+    def rematch_fields(self, extracted: ExtractedMedicinePackage) -> PhotoIdentifyResponse:
+        return self._respond(extracted, time.perf_counter(), 0.0, "deterministic-rematch")
+
+    def _respond(
+        self, extracted: ExtractedMedicinePackage, t0: float, cost_usd: float | None, vision_model: str
+    ) -> PhotoIdentifyResponse:
         catalog = self.load_published_catalog()
-        reg_hashes = (
-            _extract_registration_doc_hashes(
-                self._engine,
-                collection=self._collection,
-                registration_number=extracted.registration_number,
-            )
-            if extracted.registration_number.strip()
-            else set()
+        reg_hashes = _extract_registration_doc_hashes(
+            self._engine,
+            collection=self._collection,
+            registration_number=extracted.registration_number,
         )
         match_status, candidates, guidance = match_extracted_package(
             extracted,
@@ -626,7 +619,6 @@ class MedicinePhotoService:
             registration_doc_hashes=reg_hashes,
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        cost_usd = estimate_cost_usd(usages)
         return PhotoIdentifyResponse(
             match_status=match_status,
             extracted=extracted,
@@ -636,36 +628,5 @@ class MedicinePhotoService:
             retained=False,
             elapsed_ms=elapsed_ms,
             estimated_cost_usd=cost_usd,
-            vision_model=self._vision_model_id,
-        )
-
-    def rematch_fields(self, extracted: ExtractedMedicinePackage) -> PhotoIdentifyResponse:
-        """Instant deterministic re-matching ($0.00) when the user corrects extracted box fields."""
-        t0 = time.perf_counter()
-        catalog = self.load_published_catalog()
-        reg_hashes = (
-            _extract_registration_doc_hashes(
-                self._engine,
-                collection=self._collection,
-                registration_number=extracted.registration_number,
-            )
-            if extracted.registration_number.strip()
-            else set()
-        )
-        match_status, candidates, guidance = match_extracted_package(
-            extracted,
-            catalog=catalog,
-            registration_doc_hashes=reg_hashes,
-        )
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        return PhotoIdentifyResponse(
-            match_status=match_status,
-            extracted=extracted,
-            candidates=candidates,
-            guidance=guidance,
-            metadata_stripped=True,
-            retained=False,
-            elapsed_ms=elapsed_ms,
-            estimated_cost_usd=0.0,
-            vision_model="deterministic-rematch",
+            vision_model=vision_model,
         )

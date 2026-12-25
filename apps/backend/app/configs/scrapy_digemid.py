@@ -4,7 +4,6 @@ from urllib.parse import unquote, urlparse
 
 import scrapy
 from scrapy.pipelines.files import FilesPipeline
-from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from supabase import create_client
 from app.models.document import Document
@@ -18,8 +17,6 @@ PDF_STORE_DIR = str(Path(__file__).resolve().parents[2] / "data" / "digemid" / "
 
 DIGEMID_SETTINGS = {
     "BOT_NAME": BOT_NAME,
-    "SPIDER_MODULES": ["app.configs.scrapy_digemid"],
-    "NEWSPIDER_MODULE": "app.configs.scrapy_digemid",
     "USER_AGENT": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"

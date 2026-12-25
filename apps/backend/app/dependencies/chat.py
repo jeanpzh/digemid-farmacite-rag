@@ -29,7 +29,6 @@ def create_retriever(
     min_results: int = settings.retrieval_min_results,
     expansion_max_queries: int = settings.retrieval_expansion_max_queries,
     retrieval_mode: RetrievalMode = settings.retrieval_mode,
-    reranker=None,
 ) -> MultiqueryRetriever:
     """Build shared retrieval. Omitting the router model enables direct search."""
     use_lexical = retrieval_mode in ("hybrid", "hybrid_rerank") and metadata_engine is not None
@@ -45,9 +44,9 @@ def create_retriever(
         else None
     )
 
-    effective_reranker = reranker
-    if effective_reranker is None and retrieval_mode == "hybrid_rerank":
-        effective_reranker = BedrockReranker(
+    reranker = None
+    if retrieval_mode == "hybrid_rerank":
+        reranker = BedrockReranker(
             model_id=settings.reranker_model,
             region_name=settings.reranker_region,
             shortlist_size=settings.reranker_shortlist_size,
@@ -63,7 +62,7 @@ def create_retriever(
             metadata_engine=metadata_engine,
         ),
         lexical_retriever=lexical_retriever,
-        reranker=effective_reranker,
+        reranker=reranker,
         query_router=QueryRouter(model=router_model) if router_model is not None else None,
         queries_generator=QueryGenerator(model=router_model) if router_model is not None else None,
         retrieval_mode=retrieval_mode,
@@ -87,7 +86,6 @@ def create_chat_service(
     min_results: int = settings.retrieval_min_results,
     expansion_max_queries: int = settings.retrieval_expansion_max_queries,
     retrieval_mode: RetrievalMode = settings.retrieval_mode,
-    reranker=None,
     use_cache: bool = True,
     use_medicine_cards: bool = True,
     use_comparison: bool = True,
@@ -101,7 +99,6 @@ def create_chat_service(
         min_results=min_results,
         expansion_max_queries=expansion_max_queries,
         retrieval_mode=retrieval_mode,
-        reranker=reranker,
     )
     response_generator = ResponseGenerator(model=model)
 
@@ -115,7 +112,6 @@ def create_chat_service(
                 f"{settings.reranker_model}:{ANSWER_POLICY_VERSION}"
             ),
             semantic_max_distance=settings.semantic_cache_max_distance,
-            enabled=settings.semantic_cache_enabled,
         )
         if use_cache and metadata_engine is not None and settings.semantic_cache_enabled
         else None
@@ -125,7 +121,6 @@ def create_chat_service(
         MedicineCardStore(
             db_engine=metadata_engine,
             collection=settings.vector_collection,
-            enabled=settings.medicine_cards_enabled,
         )
         if use_medicine_cards and metadata_engine is not None and settings.medicine_cards_enabled
         else None
@@ -142,21 +137,13 @@ def create_chat_service(
             ),
             model=model,
             collection=settings.vector_collection,
-            enabled=settings.medicine_comparison_enabled,
         )
         if use_comparison and metadata_engine is not None and settings.medicine_comparison_enabled
         else None
     )
 
-    quechua_model = model
-    quechua_streamer = None
-    if settings.chat_provider == "bedrock":
-        try:
-            quechua_model = create_judge_model()
-            quechua_streamer = ResponseGenerator(model=quechua_model)
-        except Exception:
-            quechua_model = model
-            quechua_streamer = None
+    quechua_model = create_judge_model() if settings.chat_provider == "bedrock" else model
+    quechua_streamer = ResponseGenerator(model=quechua_model)
 
     return ChatService(
         context_formatter=ContextBuilder(),

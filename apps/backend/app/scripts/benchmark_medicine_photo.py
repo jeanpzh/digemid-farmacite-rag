@@ -12,12 +12,10 @@ from typing import Any
 from langchain_core.messages import HumanMessage
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from app.db import engine, vector_engine
-from app.dependencies.chat import create_chat_service
-from app.infraestructure.embeddings import create_embedding_service
-from app.infraestructure.llm import create_model, create_router_model
-from app.infraestructure.vector_store import create_vector_store
+from app.db import engine
 from app.schemas.chat_events import CitationsAvailable, TextDelta
+from app.scripts._benchmark_common import benchmark_chat_factory
+from app.services.golden_evaluation import _percentile
 from app.services.medicine_card_store import MedicineCardStore, normalize_text
 from app.services.medicine_photo import MedicinePhotoService
 
@@ -98,7 +96,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             reg_line="Reg. San. DIGEMID EN-04821",
             accent=(22, 92, 168),
         ),
-        "expected_in_corpus": True,
         "expected_filename": "PARACETAMOL500_Tableta.pdf",
         "expected_ingredient": "paracetamol",
         "expected_strength": "500",
@@ -115,7 +112,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             form_line="Suspensión oral · Frasco x 60 ml",
             accent=(212, 86, 36),
         ),
-        "expected_in_corpus": True,
         "expected_filename": "IBUPROFENO_SuspOral.pdf",
         "expected_ingredient": "ibuprofeno",
         "expected_strength": "100",
@@ -132,7 +128,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             form_line="Tabletas recubiertas",
             accent=(168, 28, 42),
         ),
-        "expected_in_corpus": True,
         "expected_filename": "PARACETAMOL500_CAFEINA65_TABLETA.pdf",
         "expected_ingredient": "paracetamol",
         "expected_strength": "500",
@@ -149,7 +144,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             form_line="Gel tópico · Tubo x 50 g",
             accent=(18, 128, 92),
         ),
-        "expected_in_corpus": True,
         "expected_filename": "DICLOFENACO_SODICO_Gel.pdf",
         "expected_ingredient": "diclofenaco",
         "expected_strength": "10",
@@ -167,7 +161,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             accent=(14, 116, 144),
             glare=True,
         ),
-        "expected_in_corpus": True,
         "expected_filename": "Dimenhidrinato 50mg Tableta.pdf",
         "expected_ingredient": "dimenhidrinato",
         "expected_strength": "50",
@@ -184,7 +177,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             form_line="Tabletas masticables",
             accent=(82, 62, 160),
         ),
-        "expected_in_corpus": True,
         "expected_filename": "SIMETICONA80_TABLETA.pdf",
         "expected_ingredient": "simeticona",
         "expected_strength": "80",
@@ -202,8 +194,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             accent=(30, 80, 140),
             crop_right=True,
         ),
-        "expected_in_corpus": True,
-        "expected_status": "needs_confirmation",
         "expected_ingredient": "paracetamol",
         "expected_strength": "",
         "followup_question": None,
@@ -219,8 +209,6 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
             form_line="Cápsulas · Venta con receta médica",
             accent=(140, 48, 96),
         ),
-        "expected_in_corpus": False,
-        "expected_status": "not_in_corpus",
         "expected_ingredient": "amoxicilina",
         "expected_strength": "500",
         "followup_question": None,
@@ -229,31 +217,12 @@ BENCHMARK_BOXES: list[dict[str, Any]] = [
 ]
 
 
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
-
-
 async def run_photo_benchmark() -> dict[str, Any]:
     db_engine = engine()
-    pg_engine = vector_engine()
     card_store = MedicineCardStore(db_engine=db_engine, collection="digemid")
     photo_svc = MedicinePhotoService(db_engine=db_engine, card_store=card_store, collection="digemid")
 
-    embedding_service = create_embedding_service()
-    vector_store = create_vector_store(engine=pg_engine, embedding_service=embedding_service)
-    chat_service = create_chat_service(
-        model=create_model(),
-        router_model=create_router_model(),
-        vector_store=vector_store,
-        metadata_engine=db_engine,
-        retrieval_mode="hybrid_rerank",
-        use_cache=False,
-        use_medicine_cards=True,
-    )
+    chat_service = benchmark_chat_factory(db_engine)()
 
     rows: list[dict[str, Any]] = []
     identify_times: list[float] = []

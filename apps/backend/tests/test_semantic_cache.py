@@ -209,6 +209,8 @@ def test_evict_by_question_removes_flagged_cache_entry():
         pipeline_version="pv-1",
         enabled=True,
     )
+    lookup, _ = asyncio.run(cache.lookup("¿Y la dosis máxima?", history="Usuario: x"))
+    assert lookup.status == "bypass"
     assert cache.evict_by_question("¿Dosis máxima de diclofenaco sódico 10 mg/g gel?") == 1
     assert cache.evict_by_question("¿Dosis máxima de diclofenaco sódico 10 mg/g gel?") == 0
 

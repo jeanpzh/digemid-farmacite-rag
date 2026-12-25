@@ -2,8 +2,6 @@
 
 import asyncio
 
-import pytest
-
 from app.services.citation_verifier import (
     CitationPassage,
     CitationVerifier,

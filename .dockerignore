@@ -12,7 +12,7 @@
 **/.venv
 **/venv
 
-# Environment files (use UI to configure in Docker)
+# Environment files (secrets must not enter the image)
 **/.env
 **/.env.local
 **/.env.*.local
@@ -27,7 +27,6 @@
 *.md
 !README.md
 docs/
-assets/
 
 # Build artifacts
 dist/
@@ -51,7 +50,3 @@ Thumbs.db
 Dockerfile
 docker-compose.yml
 .dockerignore
-
-# Config file with API keys - NEVER COMMIT
-config.json
-**/config.json

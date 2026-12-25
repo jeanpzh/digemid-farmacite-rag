@@ -117,6 +117,18 @@ def test_query_router_falls_back_to_original_question_on_error():
     )
 
 
+def _adaptive_retriever(vector_retriever, router, generator, *, expansion_max_queries=3):
+    return MultiqueryRetriever(
+        vector_retriever=vector_retriever,
+        query_router=router,
+        queries_generator=generator,
+        max_distance=0.7,
+        min_results=3,
+        max_results=10,
+        expansion_max_queries=expansion_max_queries,
+    )
+
+
 def test_adaptive_retriever_runs_single_search_when_coverage_is_complete():
     router = StubRouter(
         QueryRoute(
@@ -135,15 +147,7 @@ def test_adaptive_retriever_runs_single_search_when_coverage_is_complete():
             ]
         ]
     )
-    retriever = MultiqueryRetriever(
-        vector_retriever=vector_retriever,
-        query_router=router,
-        queries_generator=generator,
-        max_distance=0.7,
-        min_results=3,
-        max_results=10,
-        expansion_max_queries=3,
-    )
+    retriever = _adaptive_retriever(vector_retriever, router, generator)
 
     docs = asyncio.run(retriever.ainvoke("¿Y en niños?", history="Usuario: ibuprofeno"))
 
@@ -174,15 +178,7 @@ def test_adaptive_retriever_expands_deterministically_for_missing_medicine():
             ],
         ]
     )
-    retriever = MultiqueryRetriever(
-        vector_retriever=vector_retriever,
-        query_router=router,
-        queries_generator=generator,
-        max_distance=0.7,
-        min_results=3,
-        max_results=10,
-        expansion_max_queries=3,
-    )
+    retriever = _adaptive_retriever(vector_retriever, router, generator)
 
     docs = asyncio.run(retriever.ainvoke("dosis máxima de paracetamol e ibuprofeno"))
 
@@ -217,15 +213,7 @@ def test_adaptive_retriever_caps_low_coverage_expansion_to_one_round():
             ],
         ]
     )
-    retriever = MultiqueryRetriever(
-        vector_retriever=vector_retriever,
-        query_router=router,
-        queries_generator=generator,
-        max_distance=0.7,
-        min_results=3,
-        max_results=10,
-        expansion_max_queries=2,
-    )
+    retriever = _adaptive_retriever(vector_retriever, router, generator, expansion_max_queries=2)
 
     docs = asyncio.run(retriever.ainvoke("pregunta original"))
 

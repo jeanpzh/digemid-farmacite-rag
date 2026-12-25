@@ -52,7 +52,7 @@ services:
       - "8000:8000"
     volumes:
       - app-data:/app/backend/data
-    environment:
+    environment: &app-env
       - SUPABASE_DB_URL=${SUPABASE_DB_URL:-}
       - SUPABASE_URL=${SUPABASE_URL:-}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
@@ -79,22 +79,7 @@ services:
     command: ["python", "-m", "app.scripts.index_to_rag"]
     volumes:
       - app-data:/app/backend/data
-    environment:
-      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-}
-      - SUPABASE_URL=${SUPABASE_URL:-}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
-      - CHAT_PROVIDER=${CHAT_PROVIDER:-groq}
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
-      - MODEL_NAME=${MODEL_NAME:-qwen/qwen3.6-27b}
-      - LANGSMITH_TRACING=${LANGSMITH_TRACING:-false}
-      - LANGSMITH_API_KEY=${LANGSMITH_API_KEY:-}
-      - LANGSMITH_PROJECT=${LANGSMITH_PROJECT:-digemid-rag}
-      - LANGSMITH_ENDPOINT=${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
-      - EMBEDDING_DIMENSION=${EMBEDDING_DIMENSION:-768}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-embeddinggemma:latest}
-      - VECTOR_COLLECTION=${VECTOR_COLLECTION:-digemid}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
-      - OLLAMA_BASE_URL=http://ollama:11434
+    environment: *app-env
 
 volumes:
   app-data:

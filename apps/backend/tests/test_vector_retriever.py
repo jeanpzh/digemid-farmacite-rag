@@ -3,7 +3,6 @@ import asyncio
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
-import app.services.vector_retriever as vector_retriever_module
 from app.services.vector_retriever import VectorRetriever
 from app.services._multiquery_retriever import MultiqueryRetriever
 from app.dependencies.chat import create_chat_service
@@ -82,17 +81,7 @@ def test_vector_retriever_returns_scored_collection_filtered_results():
     ]
 
 
-def test_vector_retriever_batches_query_embeddings_before_pgvector_search(monkeypatch):
-    monkeypatch.setattr(
-        vector_retriever_module,
-        "_embed_queries",
-        vector_retriever_module._embed_queries.__wrapped__,
-    )
-    monkeypatch.setattr(
-        vector_retriever_module,
-        "_search_by_vector",
-        vector_retriever_module._search_by_vector.__wrapped__,
-    )
+def test_vector_retriever_batches_query_embeddings_before_pgvector_search():
     vector_store = VectorSearchStore()
     retriever = VectorRetriever(vector_store, k=3, collection="digemid")
 

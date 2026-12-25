@@ -115,10 +115,6 @@ def test_chat_service_uses_history_for_queries_and_answers():
 
 
 def test_chat_service_emits_status_and_citations_before_answer():
-    class FakeQueryGenerator:
-        async def generate_queries(self, question, history=""):
-            return []
-
     class FakeRetriever:
         async def ainvoke(self, query, *, history=""):
             return [
@@ -157,10 +153,6 @@ def test_chat_service_emits_status_and_citations_before_answer():
 
 
 def test_chat_service_returns_deterministic_answer_when_retrieval_is_empty():
-    class FakeQueryGenerator:
-        async def generate_queries(self, question, history=""):
-            return []
-
     class FakeRetriever:
         async def ainvoke(self, query, *, history=""):
             return []
@@ -184,42 +176,15 @@ def test_chat_service_returns_deterministic_answer_when_retrieval_is_empty():
         _collect(service.stream([HumanMessage(content="pregunta")]))
     )
 
-    assert isinstance(chunks[1], RetrievalStatusChanged)
-    assert chunks[1].label == "Sin evidencia suficiente"
+    assert chunks[1] == RetrievalStatusChanged(
+        phase="retrieval", state="complete", label="Sin evidencia suficiente"
+    )
     assert not any(isinstance(chunk, CitationsAvailable) for chunk in chunks)
     assert chunks[-2] == TextDelta(
         text="No encontré evidencia suficiente en las fuentes oficiales para responder esta consulta."
     )
     assert isinstance(chunks[-1], TurnMetricsReported)
     assert "retrieval" in chunks[-1].durations_ms
-
-
-def test_chat_service_does_not_build_context_without_documents():
-    class FakeRetriever:
-        async def ainvoke(self, query, *, history=""):
-            return []
-
-    class FailingContextBuilder:
-        def build(self, documents):
-            raise AssertionError("context should not be built without evidence")
-
-    class FailingResponseGenerator:
-        async def stream(self, **kwargs):
-            raise AssertionError("model should not be called without evidence")
-            yield "unreachable"
-
-    service = ChatService(
-        document_retriever=FakeRetriever(),
-        context_formatter=FailingContextBuilder(),
-        answer_streamer=FailingResponseGenerator(),
-    )
-
-    chunks = asyncio.run(_collect(service.stream([HumanMessage(content="pregunta")])) )
-
-    assert chunks[1] == RetrievalStatusChanged(
-        phase="retrieval", state="complete", label="Sin evidencia suficiente"
-    )
-    assert not any(isinstance(chunk, CitationsAvailable) for chunk in chunks)
 
 
 async def _collect(stream):

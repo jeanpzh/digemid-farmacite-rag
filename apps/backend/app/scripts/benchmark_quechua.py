@@ -12,12 +12,10 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage
 
-from app.db import engine, vector_engine
-from app.dependencies.chat import create_chat_service
-from app.infraestructure.embeddings import create_embedding_service
-from app.infraestructure.llm import create_judge_model, create_model, create_router_model
-from app.infraestructure.vector_store import create_vector_store
-from app.schemas.chat_events import CitationsAvailable, TextDelta, TurnMetricsReported
+from app.db import engine
+from app.infraestructure.llm import create_judge_model
+from app.scripts._benchmark_common import benchmark_chat_factory, run_turn
+from app.services.golden_evaluation import _percentile
 from app.services.language_mode import (
     QUECHUA_DIALECT_LABEL,
     LanguageModeService,
@@ -29,14 +27,6 @@ DEFAULT_QUECHUA_BENCHMARK_PATH = (
     / "evals"
     / "digemid_quechua_benchmark.json"
 )
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
 
 
 def _score_retrieval(docs: list[Any], expected_filename: str, expected_pages: list[int]) -> dict[str, Any]:
@@ -58,71 +48,13 @@ def _score_retrieval(docs: list[Any], expected_filename: str, expected_pages: li
     return {"doc_r5": doc_hit, "page_r5": page_hit, "mrr": rr}
 
 
-async def _run_answer_turn(
-    chat_service: Any,
-    question: str,
-    *,
-    language: str,
-    reading_level: str,
-) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    first_ms: float | None = None
-    parts: list[str] = []
-    citations: list[dict[str, Any]] = []
-    rewritten_query: str | None = None
-    cost_usd: float = 0.0
-
-    async for ev in chat_service.stream(
-        [HumanMessage(content=question)],
-        language=language,
-        reading_level=reading_level,
-    ):
-        if isinstance(ev, CitationsAvailable):
-            citations = [
-                {"filename": c.source.filename, "page": c.location.page, "label": c.label}
-                for c in ev.citations
-            ]
-        elif isinstance(ev, TextDelta):
-            parts.append(ev.text)
-            if first_ms is None:
-                first_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        elif isinstance(ev, TurnMetricsReported):
-            rewritten_query = ev.rewritten_query
-            cost_usd = ev.estimated_cost_usd or 0.0
-
-    total_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    return {
-        "answer": "".join(parts).strip(),
-        "citations": citations,
-        "rewritten_query": rewritten_query,
-        "first_token_ms": first_ms or total_ms,
-        "total_ms": total_ms,
-        "cost_usd": cost_usd,
-    }
-
-
 async def run_quechua_benchmark(
     *,
     dataset_path: Path = DEFAULT_QUECHUA_BENCHMARK_PATH,
 ) -> dict[str, Any]:
     cases: list[dict[str, Any]] = json.loads(dataset_path.read_text(encoding="utf-8"))
-    db_engine = engine()
-    pg_engine = vector_engine()
-    embedding_service = create_embedding_service()
-    vector_store = create_vector_store(engine=pg_engine, embedding_service=embedding_service)
-    model = create_model()
-    router_model = create_router_model()
-
-    chat_service = create_chat_service(
-        model=model,
-        router_model=router_model,
-        vector_store=vector_store,
-        metadata_engine=db_engine,
-        retrieval_mode="hybrid_rerank",
-        use_cache=False,
-        use_medicine_cards=False,
-        use_comparison=False,
-    )
+    make_chat = benchmark_chat_factory(engine())
+    chat_service = make_chat(use_medicine_cards=False, use_comparison=False)
     retriever = chat_service._document_retriever
     lang_service = LanguageModeService(model=create_judge_model())
 
@@ -164,7 +96,9 @@ async def run_quechua_benchmark(
         )
 
         # 4. Plain-Spanish answer preservation check
-        plain_res = await _run_answer_turn(chat_service, es_q, language="es", reading_level="plain")
+        plain_res = await run_turn(
+            chat_service, [HumanMessage(content=es_q)], language="es", reading_level="plain"
+        )
         plain_norm = normalize_text(plain_res["answer"])
         plain_num_ok = any(normalize_text(tok) in plain_norm for tok in case["required_numbers"])
         plain_qual_ok = any(normalize_text(tok) in plain_norm for tok in case["required_qualifiers"])
@@ -177,13 +111,15 @@ async def run_quechua_benchmark(
                 "numeric_preserved": plain_num_ok,
                 "qualifier_preserved": plain_qual_ok,
                 "cited_page_ok": plain_cit_ok,
-                "first_token_ms": plain_res["first_token_ms"],
+                "first_token_ms": plain_res["first_row_ms"],
                 "total_ms": plain_res["total_ms"],
             }
         )
 
         # 5. Quechua Sureño end-to-end answer preservation check
-        quz_res = await _run_answer_turn(chat_service, qu_q, language="quz", reading_level="standard")
+        quz_res = await run_turn(
+            chat_service, [HumanMessage(content=qu_q)], language="quz", reading_level="standard"
+        )
         quz_norm = normalize_text(quz_res["answer"])
         quz_num_ok = any(normalize_text(tok) in quz_norm for tok in case["required_numbers"])
         quz_qual_ok = any(normalize_text(tok) in quz_norm for tok in case["required_qualifiers"])
@@ -198,7 +134,7 @@ async def run_quechua_benchmark(
                 "qualifier_preserved": quz_qual_ok,
                 "cited_page_ok": quz_cit_ok,
                 "has_spanish_reference": has_spanish_ref,
-                "first_token_ms": quz_res["first_token_ms"],
+                "first_token_ms": quz_res["first_row_ms"],
                 "total_ms": quz_res["total_ms"],
             }
         )

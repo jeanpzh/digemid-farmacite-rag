@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import io
 import logging
 import re
 from typing import Any, Literal
 
 import pdfplumber
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 logger = logging.getLogger(__name__)
 
 LAYOUT_PARSER_VERSION = "pdfplumber-layout-tables-v1"
 PYPDF_PARSER_VERSION = "langchain-pypdf-recursive-1000-150"
+
+CHUNK_SIZE = 1_000
+CHUNK_OVERLAP = 150
+SPLITTER = RecursiveCharacterTextSplitter(
+    separators=["\n\n", "\n", " ", ""],
+    chunk_size=CHUNK_SIZE,
+    chunk_overlap=CHUNK_OVERLAP,
+    add_start_index=True,
+    strip_whitespace=True,
+)
+
 
 _FOOTNOTE_LINE_RE = re.compile(r"^(?:\*+|†|‡|nota\s*:|observaci[oó]n\s*:|\(\*\))", re.IGNORECASE)
 _HEADER_KEYWORD_RE = re.compile(
@@ -59,9 +72,6 @@ class LayoutParseResult:
     raw_text: str
     parser_version: str = LAYOUT_PARSER_VERSION
     parser_failures: int = 0
-    prose_pages: int = 0
-    table_pages: int = 0
-    page_texts: list[str] = field(default_factory=list)
 
 
 def _clean_cell(value: str | None) -> str:
@@ -74,8 +84,6 @@ def _clean_cell(value: str | None) -> str:
 
 def _is_header_like_row(row: list[str]) -> bool:
     joined = " ".join(row).lower()
-    if not joined.strip():
-        return False
     # Header cells are short column labels, not multi-clause clinical sentences.
     if any(len(cell) > 50 for cell in row):
         return False
@@ -203,8 +211,7 @@ def normalize_table_matrix(
         data_start = 1
         # Handle split 2-line headers (e.g., row 0 has column 0, row 1 fills missing header cells).
         if (
-            data_start < len(compact)
-            and any(not h for h in headers)
+            any(not h for h in headers)
             and _is_header_like_row(compact[data_start])
         ):
             for c_idx in range(col_count):
@@ -223,8 +230,6 @@ def normalize_table_matrix(
     normalized_data: list[tuple[str, ...]] = []
     last_col0 = ""
     for row in compact[data_start:]:
-        if not any(row):
-            continue
         if row[0]:
             last_col0 = row[0]
         elif last_col0 and any(row[1:]):
@@ -274,112 +279,53 @@ def split_table_into_chunks(
     max_chunk_chars: int = 1_100,
 ) -> list[LayoutChunk]:
     """Emit small tables atomically; split oversized tables by row groups repeating headers & footnotes."""
-    full_text = serialize_table_chunk(
-        table.headers,
-        table.rows,
-        page_1based=table.page + 1,
-        footnotes=table.footnotes,
-        continued_from_page_1based=(
-            table.continued_from_page + 1 if table.continued_from_page is not None else None
-        ),
-    )
-    if len(full_text) <= max_chunk_chars or len(table.rows) <= 1:
-        return [
-            LayoutChunk(
-                kind="table",
-                page=table.page,
-                text=full_text,
-                start_index=0,
-                table_index=table.table_index,
-                headers=table.headers,
-                row_start=0,
-                row_end=len(table.rows) - 1,
-                footnotes=table.footnotes,
-                continued_from_page=table.continued_from_page,
-                uncertain_extraction=table.uncertain_extraction,
-            )
-        ]
-
-    chunks: list[LayoutChunk] = []
-    group: list[tuple[str, ...]] = []
-    group_start = 0
-
-    for row_idx, row in enumerate(table.rows):
-        candidate_group = [*group, row]
-        candidate_text = serialize_table_chunk(
+    def build(start: int, end: int) -> LayoutChunk:
+        text = serialize_table_chunk(
             table.headers,
-            tuple(candidate_group),
+            table.rows[start:end],
             page_1based=table.page + 1,
             footnotes=table.footnotes,
             continued_from_page_1based=(
                 table.continued_from_page + 1 if table.continued_from_page is not None else None
             ),
         )
-        if group and len(candidate_text) > max_chunk_chars:
-            chunks.append(
-                LayoutChunk(
-                    kind="table",
-                    page=table.page,
-                    text=serialize_table_chunk(
-                        table.headers,
-                        tuple(group),
-                        page_1based=table.page + 1,
-                        footnotes=table.footnotes,
-                        continued_from_page_1based=(
-                            table.continued_from_page + 1
-                            if table.continued_from_page is not None
-                            else None
-                        ),
-                    ),
-                    start_index=group_start,
-                    table_index=table.table_index,
-                    headers=table.headers,
-                    row_start=group_start,
-                    row_end=row_idx - 1,
-                    footnotes=table.footnotes,
-                    continued_from_page=table.continued_from_page,
-                    uncertain_extraction=table.uncertain_extraction,
-                )
-            )
-            group = [row]
-            group_start = row_idx
-        else:
-            group = candidate_group
-
-    if group:
-        chunks.append(
-            LayoutChunk(
-                kind="table",
-                page=table.page,
-                text=serialize_table_chunk(
-                    table.headers,
-                    tuple(group),
-                    page_1based=table.page + 1,
-                    footnotes=table.footnotes,
-                    continued_from_page_1based=(
-                        table.continued_from_page + 1
-                        if table.continued_from_page is not None
-                        else None
-                    ),
-                ),
-                start_index=group_start,
-                table_index=table.table_index,
-                headers=table.headers,
-                row_start=group_start,
-                row_end=len(table.rows) - 1,
-                footnotes=table.footnotes,
-                continued_from_page=table.continued_from_page,
-                uncertain_extraction=table.uncertain_extraction,
-            )
+        return LayoutChunk(
+            kind="table",
+            page=table.page,
+            text=text,
+            start_index=start,
+            table_index=table.table_index,
+            headers=table.headers,
+            row_start=start,
+            row_end=end - 1,
+            footnotes=table.footnotes,
+            continued_from_page=table.continued_from_page,
+            uncertain_extraction=table.uncertain_extraction,
         )
+
+    full = build(0, len(table.rows))
+    if len(full.text) <= max_chunk_chars or len(table.rows) <= 1:
+        return [full]
+
+    chunks: list[LayoutChunk] = []
+    start = 0
+    current = build(0, 1)
+    for index in range(1, len(table.rows)):
+        candidate = build(start, index + 1)
+        if len(candidate.text) > max_chunk_chars:
+            chunks.append(current)
+            start = index
+            current = build(start, index + 1)
+        else:
+            current = candidate
+    chunks.append(current)
     return chunks
 
 
 def _extract_footnotes_below(page: Any, bbox: tuple[float, float, float, float]) -> tuple[str, ...]:
     """Capture immediate footnote lines within ~70pt below a table bounding box."""
-    _, _, _, bottom = bbox
-    band_top = bottom
-    band_bottom = min(float(page.height), bottom + 72.0)
+    _, _, _, band_top = bbox
+    band_bottom = min(float(page.height), band_top + 72.0)
     if band_bottom <= band_top + 2:
         return ()
     try:
@@ -428,22 +374,8 @@ def _split_prose_text(
     text: str,
     *,
     page: int,
-    chunk_size: int = 1_000,
-    chunk_overlap: int = 150,
 ) -> list[LayoutChunk]:
-    if not text.strip():
-        return []
-    from langchain_core.documents import Document
-    from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-    splitter = RecursiveCharacterTextSplitter(
-        separators=["\n\n", "\n", " ", ""],
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-        add_start_index=True,
-        strip_whitespace=True,
-    )
-    docs = splitter.split_documents([Document(page_content=text, metadata={"page": page})])
+    docs = SPLITTER.split_documents([Document(page_content=text, metadata={"page": page})])
     return [
         LayoutChunk(
             kind="prose",
@@ -452,24 +384,15 @@ def _split_prose_text(
             start_index=int(doc.metadata.get("start_index", 0)),
         )
         for doc in docs
-        if doc.page_content.strip()
     ]
 
 
-def parse_pdf_with_layout(
-    contents: bytes,
-    *,
-    prose_chunk_size: int = 1_000,
-    prose_chunk_overlap: int = 150,
-    table_max_chunk_chars: int = 1_100,
-) -> LayoutParseResult:
+def parse_pdf_with_layout(contents: bytes) -> LayoutParseResult:
     """Parse PDF bytes into layout-aware prose and atomic/row-grouped table chunks."""
     all_chunks: list[LayoutChunk] = []
     all_tables: list[ExtractedTable] = []
     page_texts: list[str] = []
     parser_failures = 0
-    prose_pages = 0
-    table_pages = 0
 
     prev_page_last_table: ExtractedTable | None = None
 
@@ -526,28 +449,16 @@ def parse_pdf_with_layout(
                 accepted_bboxes.append(bbox)  # type: ignore[arg-type]
 
             prose_text = _extract_prose_outside_tables(page, accepted_bboxes)
-            prose_chunks = _split_prose_text(
-                prose_text,
-                page=page_idx,
-                chunk_size=prose_chunk_size,
-                chunk_overlap=prose_chunk_overlap,
-            )
+            prose_chunks = _split_prose_text(prose_text, page=page_idx)
             table_chunks: list[LayoutChunk] = []
             for tbl in page_tables:
-                table_chunks.extend(
-                    split_table_into_chunks(tbl, max_chunk_chars=table_max_chunk_chars)
-                )
+                table_chunks.extend(split_table_into_chunks(tbl))
 
             all_tables.extend(page_tables)
             all_chunks.extend(prose_chunks)
             all_chunks.extend(table_chunks)
 
-            if page_tables:
-                table_pages += 1
-                prev_page_last_table = page_tables[-1]
-            else:
-                prose_pages += 1
-                prev_page_last_table = None
+            prev_page_last_table = page_tables[-1] if page_tables else None
 
             combined_page_parts = [p for p in (prose_text, *(c.text for c in table_chunks)) if p]
             page_texts.append("\n\n".join(combined_page_parts))
@@ -557,9 +468,5 @@ def parse_pdf_with_layout(
         chunks=all_chunks,
         tables=all_tables,
         raw_text="\n\n".join(p for p in page_texts if p),
-        parser_version=LAYOUT_PARSER_VERSION,
         parser_failures=parser_failures,
-        prose_pages=prose_pages,
-        table_pages=table_pages,
-        page_texts=page_texts,
     )

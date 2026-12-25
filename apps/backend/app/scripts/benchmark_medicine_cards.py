@@ -7,7 +7,6 @@ import asyncio
 import json
 import logging
 from pathlib import Path
-import re
 import time
 from typing import Any
 
@@ -15,16 +14,9 @@ from langchain_core.messages import HumanMessage
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.db import engine, vector_engine
-from app.dependencies.chat import create_chat_service
-from app.infraestructure.embeddings import create_embedding_service
-from app.infraestructure.llm import create_model, create_router_model
-from app.infraestructure.vector_store import create_vector_store
-from app.schemas.chat_events import (
-    CitationsAvailable,
-    TextDelta,
-    TurnMetricsReported,
-)
+from app.db import engine
+from app.scripts._benchmark_common import benchmark_chat_factory, run_turn
+from app.services.golden_evaluation import _percentile
 from app.services.medicine_card_store import (
     invalidate_medicine_cards_for_document,
     normalize_text,
@@ -38,53 +30,12 @@ DEFAULT_CARDS_BENCHMARK_PATH = (
 )
 
 
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
-
-
 def _matches_requirement_groups(answer_text: str, groups: list[list[str]]) -> bool:
     norm = normalize_text(answer_text)
     for alternatives in groups:
         if not any(normalize_text(opt) in norm for opt in alternatives):
             return False
     return True
-
-
-async def _run_turn(chat_service: Any, question: str) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    parts: list[str] = []
-    citations: list[dict[str, Any]] = []
-    answer_source: str | None = None
-    cost_usd: float | None = None
-
-    async for event in chat_service.stream([HumanMessage(content=question)]):
-        if isinstance(event, TextDelta):
-            parts.append(event.text)
-        elif isinstance(event, CitationsAvailable):
-            citations = [
-                {
-                    "filename": c.source.filename,
-                    "page": c.location.page,
-                    "doc_hash": c.source.document_version,
-                }
-                for c in event.citations
-            ]
-        elif isinstance(event, TurnMetricsReported):
-            answer_source = event.answer_source
-            cost_usd = event.estimated_cost_usd
-
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    return {
-        "answer": "".join(parts).strip(),
-        "citations": citations,
-        "answer_source": answer_source or "rag",
-        "elapsed_ms": elapsed_ms,
-        "cost_usd": cost_usd if cost_usd is not None else 0.0,
-    }
 
 
 def _verify_stale_invalidation_rollback(db_engine: Any) -> dict[str, Any]:
@@ -156,30 +107,9 @@ async def run_cards_benchmark(
 ) -> dict[str, Any]:
     cases: list[dict[str, Any]] = json.loads(dataset_path.read_text(encoding="utf-8"))
     db_engine = engine()
-    pg_engine = vector_engine()
-    embedding_service = create_embedding_service()
-    vector_store = create_vector_store(engine=pg_engine, embedding_service=embedding_service)
-    model = create_model()
-    router_model = create_router_model()
-
-    cards_chat = create_chat_service(
-        model=model,
-        router_model=router_model,
-        vector_store=vector_store,
-        metadata_engine=db_engine,
-        retrieval_mode="hybrid_rerank",
-        use_cache=False,
-        use_medicine_cards=True,
-    )
-    rag_chat = create_chat_service(
-        model=model,
-        router_model=router_model,
-        vector_store=vector_store,
-        metadata_engine=db_engine,
-        retrieval_mode="hybrid_rerank",
-        use_cache=False,
-        use_medicine_cards=False,
-    )
+    make_chat = benchmark_chat_factory(db_engine)
+    cards_chat = make_chat()
+    rag_chat = make_chat(use_medicine_cards=False)
 
     exact_cases = [c for c in cases if c["slice"] == "exact_fact"]
     ambig_cases = [c for c in cases if c["slice"] == "ambiguous_presentation"]
@@ -189,13 +119,13 @@ async def run_cards_benchmark(
     rag_exact_rows: list[dict[str, Any]] = []
 
     for case in exact_cases:
-        q = str(case["question"])
+        messages = [HumanMessage(content=str(case["question"]))]
         exp_file = str(case["expected_filename"])
         exp_pages = {int(p) for p in case["expected_pages"]}
         req_groups = case["required_fact_groups"]
 
-        c_res = await _run_turn(cards_chat, q)
-        r_res = await _run_turn(rag_chat, q)
+        c_res = await run_turn(cards_chat, messages)
+        r_res = await run_turn(rag_chat, messages)
 
         for bucket, res in ((cards_exact_rows, c_res), (rag_exact_rows, r_res)):
             fact_ok = _matches_requirement_groups(res["answer"], req_groups)
@@ -210,7 +140,7 @@ async def run_cards_benchmark(
                     "exact_fact_match": fact_ok,
                     "correct_page_cited": page_ok,
                     "unsupported_exact_fact": not (fact_ok and page_ok),
-                    "elapsed_ms": res["elapsed_ms"],
+                    "elapsed_ms": res["total_ms"],
                     "cost_usd": res["cost_usd"],
                     "cited_pages": [(c["filename"], c["page"]) for c in res["citations"][:3]],
                 }
@@ -218,7 +148,7 @@ async def run_cards_benchmark(
 
     ambig_rows: list[dict[str, Any]] = []
     for case in ambig_cases:
-        res = await _run_turn(cards_chat, str(case["question"]))
+        res = await run_turn(cards_chat, [HumanMessage(content=str(case["question"]))])
         norm_ans = normalize_text(res["answer"])
         asked_clarification = (
             res["answer_source"] == "medicine_card"
@@ -228,13 +158,13 @@ async def run_cards_benchmark(
             {
                 "case_id": case["case_id"],
                 "asked_clarification": asked_clarification,
-                "elapsed_ms": res["elapsed_ms"],
+                "elapsed_ms": res["total_ms"],
             }
         )
 
     fallback_rows: list[dict[str, Any]] = []
     for case in fallback_cases:
-        res = await _run_turn(cards_chat, str(case["question"]))
+        res = await run_turn(cards_chat, [HumanMessage(content=str(case["question"]))])
         fell_back_to_rag = res["answer_source"] != "medicine_card"
         fact_ok = _matches_requirement_groups(res["answer"], case.get("required_fact_groups", []))
         fallback_rows.append(
@@ -242,7 +172,7 @@ async def run_cards_benchmark(
                 "case_id": case["case_id"],
                 "fell_back_to_rag": fell_back_to_rag,
                 "fact_ok": fact_ok,
-                "elapsed_ms": res["elapsed_ms"],
+                "elapsed_ms": res["total_ms"],
             }
         )
 

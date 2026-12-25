@@ -11,39 +11,21 @@ from pathlib import Path
 import time
 from typing import Any
 
-from langchain_postgres import PGEngine, PGVectorStore
-
-from app.db import _database_url, engine
+from app.db import engine, vector_engine
+from app.dependencies.chat import create_retriever
 from app.infraestructure.embeddings import create_embedding_service
 from app.infraestructure.llm import create_router_model
-from app.services._multiquery_retriever import MultiqueryRetriever
+from app.infraestructure.vector_store import create_vector_store
+from app.services.golden_evaluation import _mean, _percentile
 from app.services.lexical_retriever import LexicalRetriever
-from app.services.query_generator import QueryGenerator
-from app.services.query_router import QueryRouter
 from app.services.reranker import BedrockReranker
 from app.services.turn_metrics import PER_REQUEST_PRICES_USD, StageClock, current_clock
 from app.services.vector_retriever import VectorRetriever
 from app.settings import RetrievalMode, settings
 
-logger = logging.getLogger(__name__)
-
 DEFAULT_BENCHMARK_PATH = (
     Path(__file__).resolve().parents[2] / "evals" / "digemid_retrieval_benchmark.json"
 )
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
-
-
-def _mean(values: list[float]) -> float | None:
-    if not values:
-        return None
-    return round(sum(values) / len(values), 4)
 
 
 def _doc_page_1based(doc) -> int | None:
@@ -179,21 +161,9 @@ async def run_benchmark(
     router_model = create_router_model() if use_router else None
     metadata_engine = engine()
 
-    pg_engine = PGEngine.from_connection_string(
-        url=_database_url(),
-        pool_size=settings.db_pool_max_size,
-        max_overflow=0,
-    )
+    pg_engine = vector_engine()
     try:
-        vector_store = await PGVectorStore.create(
-            engine=pg_engine,
-            embedding_service=embedding_service,
-            schema_name=settings.schema_name,
-            table_name=settings.table_name,
-            metadata_columns=list(settings.metadata_columns),
-        )
-        shared_router = QueryRouter(model=router_model) if router_model is not None else None
-        shared_generator = QueryGenerator(model=router_model) if router_model is not None else None
+        vector_store = create_vector_store(embedding_service, pg_engine)
         shared_lexical = LexicalRetriever(
             db_engine=metadata_engine,
             collection=settings.vector_collection,
@@ -223,42 +193,14 @@ async def run_benchmark(
         }
 
         for mode in modes:
-            reranker = (
-                BedrockReranker(
-                    model_id=settings.reranker_model,
-                    region_name=settings.reranker_region,
-                    shortlist_size=settings.reranker_shortlist_size,
-                    timeout_seconds=settings.reranker_timeout_seconds,
-                    credentials_profile_name=settings.aws_profile,
-                )
-                if mode == "hybrid_rerank"
-                else None
+            retriever = create_retriever(
+                vector_store, metadata_engine, router_model=router_model, retrieval_mode=mode
             )
-            vec_retriever = VectorRetriever(
-                vector_store,
-                k=settings.hybrid_candidate_limit if mode != "vector" else 5,
-                collection=settings.vector_collection,
-                metadata_engine=metadata_engine,
-            )
-            # Reuse warmed published cache.
+            reranker = retriever.reranker
+            # Reuse the warmed published cache.
+            vec_retriever = retriever.vector_retriever
             vec_retriever._metadata_cache = dict(warm_vec._metadata_cache)
             vec_retriever._collection_cache_expires_at = warm_vec._collection_cache_expires_at
-
-            retriever = MultiqueryRetriever(
-                vector_retriever=vec_retriever,
-                lexical_retriever=shared_lexical if mode != "vector" else None,
-                reranker=reranker,
-                query_router=shared_router,
-                queries_generator=shared_generator,
-                retrieval_mode=mode,
-                rrf_k=settings.hybrid_rrf_k,
-                candidate_limit=settings.hybrid_candidate_limit,
-                reranker_shortlist_size=settings.reranker_shortlist_size,
-                max_distance=settings.retrieval_max_distance,
-                min_results=settings.retrieval_min_results,
-                max_results=settings.retrieval_max_results,
-                expansion_max_queries=settings.retrieval_expansion_max_queries,
-            )
 
             rows: list[dict[str, Any]] = []
             for case in cases:

@@ -188,6 +188,15 @@ def _containing_span(pos: int, spans: list[tuple[int, int]]) -> tuple[int, int] 
 
 def _find_sentence_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
     sentences: list[tuple[int, int]] = []
+
+    def append_span(start: int, end: int) -> None:
+        while start < end and text[start].isspace():
+            start += 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        if start < end:
+            sentences.append((start, end))
+
     n = len(text)
     seg_start = 0
     i = 0
@@ -208,26 +217,12 @@ def _find_sentence_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[
                     seg_end += 1
                 next_start = seg_end
         if is_break:
-            s = seg_start
-            e = seg_end
-            while s < e and text[s].isspace():
-                s += 1
-            while e > s and text[e - 1].isspace():
-                e -= 1
-            if s < e:
-                sentences.append((s, e))
+            append_span(seg_start, seg_end)
             seg_start = next_start
             i = next_start
             continue
         i += 1
-    s = seg_start
-    e = n
-    while s < e and text[s].isspace():
-        s += 1
-    while e > s and text[e - 1].isspace():
-        e -= 1
-    if s < e:
-        sentences.append((s, e))
+    append_span(seg_start, n)
     return sentences
 
 
@@ -304,12 +299,8 @@ def truncate_excerpt(
     query: str | None = None,
 ) -> str:
     """Truncate a regulatory excerpt on sentence/word boundaries without splitting numbers/units."""
-    if max_chars <= 0:
-        return ""
     if len(text) <= max_chars:
         return text
-    if max_chars == 1:
-        return _ELLIPSIS
 
     spans = _protected_spans(text)
     sentences = _find_sentence_spans(text, spans)

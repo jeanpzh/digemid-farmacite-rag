@@ -7,22 +7,14 @@ import asyncio
 import json
 import logging
 from pathlib import Path
-import time
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from app.db import engine, vector_engine
-from app.dependencies.chat import create_chat_service
-from app.infraestructure.embeddings import create_embedding_service
-from app.infraestructure.llm import create_model, create_router_model
-from app.infraestructure.vector_store import create_vector_store
-from app.schemas.chat_events import (
-    CitationsAvailable,
-    ComparisonReady,
-    TextDelta,
-    TurnMetricsReported,
-)
+from app.db import engine
+from app.schemas.chat_events import ComparisonReady
+from app.scripts._benchmark_common import benchmark_chat_factory, run_turn
+from app.services.golden_evaluation import _percentile
 from app.services.medicine_card_store import normalize_text
 
 DEFAULT_COMPARISON_BENCHMARK_PATH = (
@@ -30,14 +22,6 @@ DEFAULT_COMPARISON_BENCHMARK_PATH = (
     / "evals"
     / "digemid_comparison_benchmark.json"
 )
-
-
-def _percentile(values: list[float], pct: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    idx = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
-    return round(ordered[idx], 1)
 
 
 def _build_messages(case: dict[str, Any]) -> list[BaseMessage]:
@@ -49,47 +33,6 @@ def _build_messages(case: dict[str, Any]) -> list[BaseMessage]:
             msgs.append(AIMessage(content=item["content"]))
     msgs.append(HumanMessage(content=case["question"]))
     return msgs
-
-
-async def _run_turn(chat_service: Any, messages: list[BaseMessage]) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    first_row_ms: float | None = None
-    parts: list[str] = []
-    citations: list[dict[str, Any]] = []
-    comparison: ComparisonReady | None = None
-    cost_usd: float = 0.0
-
-    async for event in chat_service.stream(messages):
-        if isinstance(event, CitationsAvailable):
-            citations = [
-                {
-                    "label": c.label,
-                    "filename": c.source.filename,
-                    "doc_hash": c.source.document_version,
-                    "page": c.location.page,
-                }
-                for c in event.citations
-            ]
-        elif isinstance(event, ComparisonReady):
-            comparison = event
-            if first_row_ms is None:
-                first_row_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        elif isinstance(event, TextDelta):
-            parts.append(event.text)
-            if first_row_ms is None:
-                first_row_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        elif isinstance(event, TurnMetricsReported):
-            cost_usd = event.estimated_cost_usd or 0.0
-
-    total_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    return {
-        "answer": "".join(parts).strip(),
-        "citations": citations,
-        "comparison": comparison,
-        "first_row_ms": first_row_ms or total_ms,
-        "total_ms": total_ms,
-        "cost_usd": cost_usd,
-    }
 
 
 def _evaluate_comparison_mode(res: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
@@ -203,41 +146,17 @@ async def run_comparison_benchmark(
     dataset_path: Path = DEFAULT_COMPARISON_BENCHMARK_PATH,
 ) -> dict[str, Any]:
     cases: list[dict[str, Any]] = json.loads(dataset_path.read_text(encoding="utf-8"))
-    db_engine = engine()
-    pg_engine = vector_engine()
-    embedding_service = create_embedding_service()
-    vector_store = create_vector_store(engine=pg_engine, embedding_service=embedding_service)
-    model = create_model()
-    router_model = create_router_model()
-
-    comp_chat = create_chat_service(
-        model=model,
-        router_model=router_model,
-        vector_store=vector_store,
-        metadata_engine=db_engine,
-        retrieval_mode="hybrid_rerank",
-        use_cache=False,
-        use_medicine_cards=True,
-        use_comparison=True,
-    )
-    prose_chat = create_chat_service(
-        model=model,
-        router_model=router_model,
-        vector_store=vector_store,
-        metadata_engine=db_engine,
-        retrieval_mode="hybrid_rerank",
-        use_cache=False,
-        use_medicine_cards=False,
-        use_comparison=False,
-    )
+    make_chat = benchmark_chat_factory(engine())
+    comp_chat = make_chat()
+    prose_chat = make_chat(use_medicine_cards=False, use_comparison=False)
 
     comp_rows: list[dict[str, Any]] = []
     prose_rows: list[dict[str, Any]] = []
 
     for case in cases:
         msgs = _build_messages(case)
-        c_res = await _run_turn(comp_chat, msgs)
-        p_res = await _run_turn(prose_chat, msgs)
+        c_res = await run_turn(comp_chat, msgs)
+        p_res = await run_turn(prose_chat, msgs)
         comp_rows.append(_evaluate_comparison_mode(c_res, case))
         prose_rows.append(_evaluate_prose_baseline(p_res, case))
 

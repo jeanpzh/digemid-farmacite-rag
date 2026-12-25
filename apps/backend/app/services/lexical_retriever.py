@@ -15,12 +15,7 @@ from app.services.hybrid_fusion import LiteralSignals, extract_literal_signals, 
 from app.services.turn_metrics import stage_if_active
 from app.settings import settings
 
-_STRICT_AND_SQL = text(
-    """
-    WITH q AS (
-        SELECT websearch_to_tsquery('spanish', :core_query) AS tsq
-    )
-    SELECT
+_COLUMNS = """
         e.langchain_id,
         e.content,
         e.collection,
@@ -31,6 +26,25 @@ _STRICT_AND_SQL = text(
         d.id AS document_id,
         d.filename,
         d.source_url,
+"""
+
+_FROM_PUBLISHED = """
+    FROM rag.langchain_embeddings e
+    JOIN rag.documents d
+      ON d.collection = e.collection
+     AND d.doc_hash = e.doc_hash
+    CROSS JOIN q
+    WHERE e.collection = :collection
+      AND d.publication = 'published'
+"""
+
+_STRICT_AND_SQL = text(
+    f"""
+    WITH q AS (
+        SELECT websearch_to_tsquery('spanish', :core_query) AS tsq
+    )
+    SELECT
+    {_COLUMNS}
         (
             ts_rank_cd(e.content_tsv, q.tsq, 32) * 2.0
             + CASE
@@ -46,13 +60,7 @@ _STRICT_AND_SQL = text(
                 ELSE 0.0
               END
         ) AS lexical_score
-    FROM rag.langchain_embeddings e
-    JOIN rag.documents d
-      ON d.collection = e.collection
-     AND d.doc_hash = e.doc_hash
-    CROSS JOIN q
-    WHERE e.collection = :collection
-      AND d.publication = 'published'
+    {_FROM_PUBLISHED}
       AND (
           (q.tsq <> ''::tsquery AND e.content_tsv @@ q.tsq)
           OR (
@@ -66,7 +74,7 @@ _STRICT_AND_SQL = text(
 )
 
 _OVERLAP_FALLBACK_SQL = text(
-    """
+    f"""
     WITH q_lexemes AS (
         SELECT array_agg(DISTINCT lexeme) AS arr
         FROM unnest(to_tsvector('spanish', :core_query)) AS t(lexeme, positions, weights)
@@ -81,16 +89,7 @@ _OVERLAP_FALLBACK_SQL = text(
         FROM q_lexemes
     )
     SELECT
-        e.langchain_id,
-        e.content,
-        e.collection,
-        e.doc_hash,
-        e.page,
-        e.start_index,
-        e.langchain_metadata,
-        d.id AS document_id,
-        d.filename,
-        d.source_url,
+    {_COLUMNS}
         (
             ts_rank_cd(e.content_tsv, q.or_tsq, 32)
             + (
@@ -109,13 +108,7 @@ _OVERLAP_FALLBACK_SQL = text(
                 ELSE 0.0
               END
         ) AS lexical_score
-    FROM rag.langchain_embeddings e
-    JOIN rag.documents d
-      ON d.collection = e.collection
-     AND d.doc_hash = e.doc_hash
-    CROSS JOIN q
-    WHERE e.collection = :collection
-      AND d.publication = 'published'
+    {_FROM_PUBLISHED}
       AND q.or_tsq <> ''::tsquery
       AND e.content_tsv @@ q.or_tsq
       AND cardinality(
@@ -175,28 +168,18 @@ class LexicalRetriever:
     async def retrieve_with_scores(
         self,
         queries: Sequence[str],
-        *,
-        k: int | None = None,
     ) -> list[tuple[Document, float]]:
         if not queries:
             return []
-        limit = k or self.k
         with stage_if_active("lexical"):
             per_query = await asyncio.gather(
                 *(
-                    asyncio.to_thread(self._search_single, query, limit)
+                    asyncio.to_thread(self._search_single, query, self.k)
                     for query in queries
                 )
             )
 
-        best_by_chunk: dict[str, tuple[Document, float]] = {}
-        for batch in per_query:
-            for doc, score in batch:
-                cid = stable_chunk_id(doc)
-                previous = best_by_chunk.get(cid)
-                if previous is None or score > previous[1]:
-                    best_by_chunk[cid] = (doc, score)
-        return sorted(best_by_chunk.values(), key=lambda item: item[1], reverse=True)
+        return [item for batch in per_query for item in batch]
 
     @traceable(
         name="postgres_lexical_search",

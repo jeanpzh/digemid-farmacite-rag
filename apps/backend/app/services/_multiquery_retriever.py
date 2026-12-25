@@ -95,13 +95,19 @@ class MultiqueryRetriever(BaseRetriever):
     def get_unique_union(
         self, results: list[tuple[Document, float]]
     ) -> list[tuple[Document, float]]:
+        return self._best_per_chunk(results)
+
+    @staticmethod
+    def _best_per_chunk(
+        results: list[tuple[Document, float]], *, reverse: bool = False
+    ) -> list[tuple[Document, float]]:
         unique_results: dict[str, tuple[Document, float]] = {}
-        for document, distance in results:
+        for document, score in results:
             key = stable_chunk_id(document)
             previous = unique_results.get(key)
-            if previous is None or distance < previous[1]:
-                unique_results[key] = (document, distance)
-        return sorted(unique_results.values(), key=lambda result: result[1])
+            if previous is None or (score > previous[1] if reverse else score < previous[1]):
+                unique_results[key] = (document, score)
+        return sorted(unique_results.values(), key=lambda result: result[1], reverse=reverse)
 
     def _filter_results(
         self, results: list[tuple[Document, float]]
@@ -111,17 +117,6 @@ class MultiqueryRetriever(BaseRetriever):
             for result in self.get_unique_union(results)
             if result[1] <= self.max_distance
         ]
-
-    def _merge_lexical(
-        self, results: list[tuple[Document, float]]
-    ) -> list[tuple[Document, float]]:
-        unique_results: dict[str, tuple[Document, float]] = {}
-        for document, score in results:
-            key = stable_chunk_id(document)
-            previous = unique_results.get(key)
-            if previous is None or score > previous[1]:
-                unique_results[key] = (document, score)
-        return sorted(unique_results.values(), key=lambda result: result[1], reverse=True)
 
     async def _search_branches(
         self, queries: list[str]
@@ -146,7 +141,7 @@ class MultiqueryRetriever(BaseRetriever):
     ) -> list[tuple[Document, float]]:
         # Always enforce the cosine distance gate strictly inside the vector branch.
         filtered_vector = self._filter_results(vector_results)
-        merged_lexical = self._merge_lexical(lexical_results)
+        merged_lexical = self._best_per_chunk(lexical_results, reverse=True)
 
         # Vector rows carry no filename until enriched. Isolation runs before fusion so
         # displaced products do not use up the candidate budget.
@@ -181,16 +176,14 @@ class MultiqueryRetriever(BaseRetriever):
         if self._uses_reranker:
             shortlist_cap = max(self.max_results, self.reranker_shortlist_size)
             shortlist = [doc for doc, _ in ranked_pairs[:shortlist_cap]]
-            enriched_shortlist = await self.vector_retriever.enrich_documents(shortlist)
             reranked = await self.reranker.rerank(
                 query,
-                enriched_shortlist,
+                shortlist,
                 top_n=self.max_results,
             )
             return reranked.documents
 
-        selected = [doc for doc, _ in ranked_pairs[: self.max_results]]
-        return await self.vector_retriever.enrich_documents(selected)
+        return [doc for doc, _ in ranked_pairs[: self.max_results]]
 
     async def _retrieve_with_router(
         self,

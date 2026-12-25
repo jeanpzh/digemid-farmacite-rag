@@ -127,15 +127,6 @@ def draft_to_golden_case(draft: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _serialize_row(row: dict[str, Any]) -> dict[str, Any]:
-    serialized = dict(row)
-    for field in ("created_at", "updated_at", "reviewed_at"):
-        value = serialized.get(field)
-        if isinstance(value, datetime):
-            serialized[field] = value.isoformat()
-    return serialized
-
-
 class FeedbackStore:
     def __init__(self, db_engine: Engine):
         self._engine = db_engine
@@ -164,7 +155,7 @@ class FeedbackStore:
             ).mappings().one_or_none()
             if existing_turn is not None:
                 return {
-                    "draft": _serialize_row(dict(existing_turn)),
+                    "draft": dict(existing_turn),
                     "deduplicated": True,
                     "merged_duplicate": False,
                 }
@@ -198,7 +189,7 @@ class FeedbackStore:
                     .returning(feedback_drafts_table)
                 ).mappings().one()
                 return {
-                    "draft": _serialize_row(dict(updated_row)),
+                    "draft": dict(updated_row),
                     "deduplicated": False,
                     "merged_duplicate": True,
                 }
@@ -222,7 +213,7 @@ class FeedbackStore:
                 .returning(feedback_drafts_table)
             ).mappings().one()
             return {
-                "draft": _serialize_row(dict(inserted)),
+                "draft": dict(inserted),
                 "deduplicated": False,
                 "merged_duplicate": False,
             }
@@ -242,14 +233,14 @@ class FeedbackStore:
         ).limit(limit)
         with self._engine.connect() as connection:
             rows = connection.execute(stmt).mappings().all()
-            return [_serialize_row(dict(row)) for row in rows]
+            return [dict(row) for row in rows]
 
     def get_draft(self, draft_id: int) -> dict[str, Any] | None:
         with self._engine.connect() as connection:
             row = connection.execute(
                 select(feedback_drafts_table).where(feedback_drafts_table.c.id == draft_id)
             ).mappings().one_or_none()
-            return _serialize_row(dict(row)) if row is not None else None
+            return dict(row) if row is not None else None
 
     def adjudicate_draft(
         self,
@@ -328,7 +319,7 @@ class FeedbackStore:
                 .values(**updates)
                 .returning(feedback_drafts_table)
             ).mappings().one()
-            return _serialize_row(dict(updated))
+            return dict(updated)
 
     def export_approved_cases(self) -> list[dict[str, Any]]:
         approved = self.list_drafts(status="approved", limit=500)

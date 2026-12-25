@@ -133,8 +133,7 @@ async def verify_turn_citations(
         deterministic_only=payload.deterministic_only,
     )
     if report.flagged_count > 0:
-        chat_service = getattr(request.app.state, "chat_service", None)
-        answer_cache = getattr(chat_service, "_answer_cache", None)
+        answer_cache = request.app.state.chat_service._answer_cache
         if answer_cache is not None:
             await asyncio.to_thread(answer_cache.evict_by_question, payload.question)
     return report

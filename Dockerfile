@@ -1,6 +1,4 @@
-# ============================================
-# Stage 1: Build — instala dependencias con uv
-# ============================================
+# Instala dependencias con uv
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS builder
 
 ENV UV_COMPILE_BYTECODE=1 \
@@ -19,13 +17,11 @@ COPY apps/backend/app ./app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
-# ============================================
-# Stage 2: Runtime — imagen final, sin uv ni build tools
-# ============================================
+# Imagen final, sin uv ni build tools
 FROM python:3.14-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 curl \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/backend

@@ -1,8 +1,9 @@
 import logging
 import os
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from threading import Event, Lock, local
 from datetime import datetime, timezone
+from queue import SimpleQueue
+
 from sqlalchemy import or_, select, update
 
 from app.db import DB_POOL_MAX_SIZE, _database_url, advisory_lock, engine, session_scope
@@ -53,22 +54,13 @@ def _index_pending_documents(collection: str, *, uploads_only: bool = False) -> 
 
     bucket = os.getenv("SUPABASE_STORAGE_BUCKET", "documents")
     shared_db_engine = engine()
-    worker_state = local()
-    worker_indexers: list[LangChainIndexer] = []
-    worker_indexers_lock = Lock()
+    workers = SimpleQueue()
+    # Initialize all clients before claiming any document leases.
+    for _ in range(MAX_INDEX_WORKERS):
+        storage = get_storage_client()
+        indexer = LangChainIndexer(database_url, create_embedding_service(), db_engine=shared_db_engine)
+        workers.put((storage, indexer))
     indexed = 0
-
-    def worker_resources() -> tuple[object, LangChainIndexer]:
-        if not hasattr(worker_state, "indexer"):
-            worker_state.storage = get_storage_client()
-            worker_state.indexer = LangChainIndexer(
-                database_url,
-                create_embedding_service(),
-                db_engine=shared_db_engine,
-            )
-            with worker_indexers_lock:
-                worker_indexers.append(worker_state.indexer)
-        return worker_state.storage, worker_state.indexer
 
     def index_document(document: Document) -> int:
         def report_progress(stage: str, done: int, total: int) -> None:
@@ -79,8 +71,8 @@ def _index_pending_documents(collection: str, *, uploads_only: bool = False) -> 
                     ).values(index_stage=stage, chunks_done=done, chunks_total=total)
                 )
 
+        storage, indexer = workers.get()
         try:
-            storage, indexer = worker_resources()
             logger.info("Indexing pending PDF filename=%s", document.filename)
             contents = storage.storage.from_(bucket).download(document.storage_key)
             raw_text = indexer.index_pdf(
@@ -106,66 +98,34 @@ def _index_pending_documents(collection: str, *, uploads_only: bool = False) -> 
             if uploads_only:
                 return 0
             raise
+        finally:
+            workers.put((storage, indexer))
         return 1
 
-    try:
-        with ThreadPoolExecutor(max_workers=MAX_INDEX_WORKERS) as executor:
-            initializers_ready = Event()
-            initialization_failed = Event()
-            release_initializers = Event()
-            initialized_workers = 0
-            initialized_workers_lock = Lock()
+    with ThreadPoolExecutor(max_workers=MAX_INDEX_WORKERS) as executor:
+        futures: set[Future[int]] = set()
+        exhausted = False
 
-            def initialize_worker() -> None:
-                nonlocal initialized_workers
-                try:
-                    worker_resources()
-                except Exception:
-                    initialization_failed.set()
-                    raise
-                with initialized_workers_lock:
-                    initialized_workers += 1
-                    if initialized_workers == MAX_INDEX_WORKERS:
-                        initializers_ready.set()
-                release_initializers.wait()
+        while futures or not exhausted:
+            while not exhausted and len(futures) < MAX_INDEX_WORKERS:
+                with session_scope() as session:
+                    document = claim_document(session, collection, uploads_only=uploads_only)
+                if document is None:
+                    exhausted = True
+                    break
+                futures.add(executor.submit(index_document, document))
 
-            initializer_futures = [
-                executor.submit(initialize_worker)
-                for _ in range(MAX_INDEX_WORKERS)
-            ]
-            while not initializers_ready.wait(timeout=0.1):
-                if initialization_failed.is_set():
-                    release_initializers.set()
-                    for future in initializer_futures:
-                        future.result()
-            release_initializers.set()
-            for future in initializer_futures:
-                future.result()
+            if not futures:
+                continue
 
-            futures: set[Future[int]] = set()
-            exhausted = False
-
-            while futures or not exhausted:
-                while not exhausted and len(futures) < MAX_INDEX_WORKERS:
-                    with session_scope() as session:
-                        document = claim_document(session, collection, uploads_only=uploads_only)
-                    if document is None:
-                        exhausted = True
-                        break
-                    futures.add(executor.submit(index_document, document))
-
-                if not futures:
-                    continue
-
-                completed, _ = wait(futures, return_when=FIRST_COMPLETED)
-                futures.difference_update(completed)
-                for future in completed:
-                    indexed += future.result()
-    finally:
-        for indexer in worker_indexers:
-            indexer.close()
+            completed, _ = wait(futures, return_when=FIRST_COMPLETED)
+            futures.difference_update(completed)
+            for future in completed:
+                indexed += future.result()
     logger.info("Finished indexing collection=%s documents=%d", collection, indexed)
     return indexed
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,

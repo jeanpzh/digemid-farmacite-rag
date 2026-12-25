@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.adapters.vercel_ai_stream import VercelAIStream
 from app.adapters.vercel_request import to_langchain_messages
 from app.dependencies.providers import get_chat_service
 from app.schemas.conversation import ChatRequest
@@ -49,7 +50,5 @@ async def chat_with_rag_model(
     reduce_fn=lambda chunks: {"chunk_count": len(chunks)},
 )
 async def _stream_events(events):
-    from app.adapters.vercel_ai_stream import VercelAIStream
-
     async for chunk in VercelAIStream(events).stream():
         yield chunk

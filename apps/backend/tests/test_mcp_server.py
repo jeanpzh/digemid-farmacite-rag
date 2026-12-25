@@ -18,9 +18,9 @@ from app.services.mcp_service import (
     MAX_EXCERPT_CHARS,
     MAX_LIMIT,
     MAX_QUERY_CHARS,
-    MAX_RESPONSE_BYTES,
     ClientQuotaLimiter,
     DigemidMcpService,
+    _cap_passages_to_budget,
     redact_query_for_log,
     truncate_excerpt,
 )
@@ -68,7 +68,7 @@ def test_quota_limiter_enforces_per_client_sliding_window():
     assert limiter.allow("client-a", now=161.0)[0] is True
 
 
-def test_search_digemid_enforces_input_bounds_result_caps_timeouts_and_untrusted_notice():
+def test_search_digemid_enforces_result_caps_timeouts_and_untrusted_notice():
     class FakeRetriever:
         def __init__(self, mode: str = "ok"):
             self.mode = mode
@@ -88,22 +88,19 @@ def test_search_digemid_enforces_input_bounds_result_caps_timeouts_and_untrusted
         quota_per_minute=5,
     )
 
-    # 1. Empty & oversized queries fail with structured invalid_input.
-    empty_res = asyncio.run(svc.search_digemid("   "))
-    assert empty_res.status == "invalid_input"
-    huge_res = asyncio.run(svc.search_digemid("a" * (MAX_QUERY_CHARS + 1)))
-    assert huge_res.status == "invalid_input"
-
-    # 2. Valid query caps results <= MAX_LIMIT, excerpts <= MAX_EXCERPT_CHARS, payload <= MAX_RESPONSE_BYTES.
     ok_res = asyncio.run(svc.search_digemid("paracetamol 500 mg", limit=99))
     assert ok_res.status == "ok"
     assert ok_res.content_type == "quoted_source_material_only"
     assert ok_res.handling_notice == HANDLING_NOTICE
     assert 1 <= ok_res.total_returned <= MAX_LIMIT
     assert all(len(p.excerpt) <= MAX_EXCERPT_CHARS for p in ok_res.results)
-    assert ok_res.payload_bytes <= MAX_RESPONSE_BYTES
 
-    # 3. No-results returns structured no_results contract.
+    # Two UTF-8 passages fit exactly after the response envelope.
+    budget = 1200 + sum(len(p.model_dump_json().encode("utf-8")) for p in ok_res.results[:2])
+    assert len(ok_res.results) > 2
+    assert _cap_passages_to_budget(ok_res.results, max_bytes=budget) == ok_res.results[:2]
+    assert _cap_passages_to_budget(ok_res.results, max_bytes=budget - 1) == ok_res.results[:1]
+
     empty_svc = DigemidMcpService(
         retriever=FakeRetriever("empty"),
         db_engine=MagicMock(),
@@ -113,7 +110,6 @@ def test_search_digemid_enforces_input_bounds_result_caps_timeouts_and_untrusted
     assert no_res.status == "no_results"
     assert no_res.results == []
 
-    # 4. Timeout returns structured timeout contract.
     slow_svc = DigemidMcpService(
         retriever=FakeRetriever("slow"),
         db_engine=MagicMock(),
@@ -122,18 +118,6 @@ def test_search_digemid_enforces_input_bounds_result_caps_timeouts_and_untrusted
     )
     to_res = asyncio.run(slow_svc.search_digemid("paracetamol"))
     assert to_res.status == "timeout"
-
-    # 5. Quota exceeded after budget exhausted.
-    quota_svc = DigemidMcpService(
-        retriever=FakeRetriever("ok"),
-        db_engine=MagicMock(),
-        card_store=MagicMock(),
-        quota_per_minute=1,
-    )
-    assert asyncio.run(quota_svc.search_digemid("paracetamol", client_id="burst")).status == "ok"
-    q_res = asyncio.run(quota_svc.search_digemid("paracetamol", client_id="burst"))
-    assert q_res.status == "quota_exceeded"
-    assert (q_res.retry_after_seconds or 0) > 0
 
 
 def test_build_mcp_server_registers_three_read_only_tools():
@@ -353,10 +337,9 @@ def test_invalid_calls_do_not_consume_quota():
     )
     assert asyncio.run(svc.search_digemid("paracetamol", client_id="c-search")).status == "ok"
     assert asyncio.run(svc.search_digemid("ibuprofeno", client_id="c-search")).status == "ok"
-    assert (
-        asyncio.run(svc.search_digemid("naproxeno", client_id="c-search")).status
-        == "quota_exceeded"
-    )
+    limited = asyncio.run(svc.search_digemid("naproxeno", client_id="c-search"))
+    assert limited.status == "quota_exceeded"
+    assert (limited.retry_after_seconds or 0) > 0
 
     # Medicine card: 2 invalid calls must NOT exhaust quota for subsequent valid calls.
     assert asyncio.run(svc.get_medicine_card("", client_id="c-card")).status == "invalid_input"

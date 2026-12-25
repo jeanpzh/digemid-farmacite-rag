@@ -122,8 +122,6 @@ class FusedCandidate:
     rrf_score: float
     vector_rank: int | None = None
     lexical_rank: int | None = None
-    vector_distance: float | None = None
-    lexical_score: float | None = None
 
 
 def normalize_literal_text(raw: str) -> str:
@@ -206,89 +204,28 @@ def reciprocal_rank_fusion(
     lexical_results: Sequence[tuple[Document, float]],
     *,
     k: int = 60,
-    vector_weight: float = 1.0,
-    lexical_weight: float = 1.0,
     limit: int | None = None,
 ) -> list[FusedCandidate]:
-    """Fuse ranked vector and lexical candidates via Reciprocal Rank Fusion (RRF).
-
-    Both input lists are assumed to be pre-sorted best-first (lowest distance for
-    vector, highest score for lexical) and are deduplicated by `stable_chunk_id`
-    before assigning 1-based ranks.
-    """
-    if k < 1:
-        raise ValueError("RRF constant k must be >= 1")
-
-    # Deduplicate each branch independently, keeping best (first) rank per chunk.
-    vector_dedup: list[tuple[str, Document, float]] = []
-    seen_vector: set[str] = set()
-    for doc, distance in vector_results:
+    """Fuse best-first lists already deduplicated by stable chunk ID."""
+    fused: dict[str, FusedCandidate] = {}
+    for rank, (doc, _) in enumerate(vector_results, 1):
         cid = stable_chunk_id(doc)
-        if cid in seen_vector:
-            continue
-        seen_vector.add(cid)
-        vector_dedup.append((cid, doc, float(distance)))
+        fused[cid] = FusedCandidate(cid, doc, 1 / (k + rank), vector_rank=rank)
 
-    lexical_dedup: list[tuple[str, Document, float]] = []
-    seen_lexical: set[str] = set()
-    for doc, score in lexical_results:
+    for rank, (doc, _) in enumerate(lexical_results, 1):
         cid = stable_chunk_id(doc)
-        if cid in seen_lexical:
-            continue
-        seen_lexical.add(cid)
-        lexical_dedup.append((cid, doc, float(score)))
-
-    fused: dict[str, dict[str, object]] = {}
-
-    for rank, (cid, doc, distance) in enumerate(vector_dedup, start=1):
-        entry = fused.setdefault(
+        previous = fused.get(cid)
+        if previous and (
+            previous.document.metadata.get("filename") or not doc.metadata.get("filename")
+        ):
+            doc = previous.document
+        fused[cid] = FusedCandidate(
             cid,
-            {
-                "document": doc,
-                "rrf_score": 0.0,
-                "vector_rank": None,
-                "lexical_rank": None,
-                "vector_distance": None,
-                "lexical_score": None,
-            },
+            doc,
+            (previous.rrf_score if previous else 0.0) + 1 / (k + rank),
+            vector_rank=previous.vector_rank if previous else None,
+            lexical_rank=rank,
         )
-        entry["rrf_score"] = float(entry["rrf_score"]) + vector_weight / (k + rank)
-        entry["vector_rank"] = rank
-        entry["vector_distance"] = distance
-
-    for rank, (cid, doc, score) in enumerate(lexical_dedup, start=1):
-        entry = fused.get(cid)
-        if entry is None:
-            entry = {
-                "document": doc,
-                "rrf_score": 0.0,
-                "vector_rank": None,
-                "lexical_rank": None,
-                "vector_distance": None,
-                "lexical_score": None,
-            }
-            fused[cid] = entry
-        else:
-            # Prefer whichever copy already carries richer metadata (e.g. filename).
-            existing_doc: Document = entry["document"]  # type: ignore[assignment]
-            if not existing_doc.metadata.get("filename") and doc.metadata.get("filename"):
-                entry["document"] = doc
-        entry["rrf_score"] = float(entry["rrf_score"]) + lexical_weight / (k + rank)
-        entry["lexical_rank"] = rank
-        entry["lexical_score"] = score
-
-    candidates = [
-        FusedCandidate(
-            chunk_id=cid,
-            document=entry["document"],  # type: ignore[arg-type]
-            rrf_score=float(entry["rrf_score"]),
-            vector_rank=entry["vector_rank"],  # type: ignore[arg-type]
-            lexical_rank=entry["lexical_rank"],  # type: ignore[arg-type]
-            vector_distance=entry["vector_distance"],  # type: ignore[arg-type]
-            lexical_score=entry["lexical_score"],  # type: ignore[arg-type]
-        )
-        for cid, entry in fused.items()
-    ]
 
     def _sort_key(candidate: FusedCandidate) -> tuple[float, int, str]:
         best_rank = min(
@@ -296,7 +233,4 @@ def reciprocal_rank_fusion(
         )
         return (-candidate.rrf_score, best_rank, candidate.chunk_id)
 
-    candidates.sort(key=_sort_key)
-    if limit is not None:
-        return candidates[:limit]
-    return candidates
+    return sorted(fused.values(), key=_sort_key)[:limit]
