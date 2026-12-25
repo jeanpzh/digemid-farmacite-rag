@@ -15,13 +15,6 @@ type HotkeyHandler = (event: KeyboardEvent) => void
 interface HotkeyOptions {
   /** Skip the binding without unbinding it. */
   enabled?: boolean
-  /**
-   * Fire while focus is in a text field. Defaults to true for combos with Cmd, Ctrl or Alt and
-   * false for bare keys, so typing `/` in the composer never steals focus.
-   */
-  allowInInput?: boolean
-  /** Call `preventDefault` when the combo fires. Default true. */
-  preventDefault?: boolean
 }
 
 type HotkeyMap = Record<string, HotkeyHandler | ({ handler: HotkeyHandler } & HotkeyOptions)>
@@ -114,97 +107,6 @@ function isEditable(target: EventTarget | null) {
   )
 }
 
-const SYMBOLS_APPLE: Record<string, string> = {
-  mod: "⌘",
-  ctrl: "⌃",
-  shift: "⇧",
-  alt: "⌥",
-}
-const NAMES_OTHER: Record<string, string> = {
-  meta: "Win",
-  ctrl: "Ctrl",
-  shift: "Shift",
-  alt: "Alt",
-}
-const KEY_LABELS: Record<string, string> = {
-  enter: "↵",
-  escape: "Esc",
-  arrowup: "↑",
-  arrowdown: "↓",
-  arrowleft: "←",
-  arrowright: "→",
-  backspace: "⌫",
-  delete: "Del",
-  tab: "Tab",
-  " ": "Space",
-  space: "Space",
-  pageup: "Page Up",
-  pagedown: "Page Down",
-  home: "Home",
-  end: "End",
-  insert: "Ins",
-  capslock: "Caps Lock",
-}
-
-/**
- * The keys of a combo as display labels, one per `Kbd`: `["⌘", "K"]` on a Mac and
- * `["Ctrl", "K"]` elsewhere. Pass `apple` to render one platform on the server.
- */
-function hotkeyKeys(combo: string, apple = isApplePlatform()): string[] {
-  const parsed = parseHotkey(combo.split(",")[0] ?? combo)
-  const out: string[] = []
-  if (apple) {
-    // Apple order: Control, Option, Shift, Command.
-    if (parsed.ctrl) out.push(SYMBOLS_APPLE.ctrl as string)
-    if (parsed.alt) out.push(SYMBOLS_APPLE.alt as string)
-    if (parsed.shift) out.push(SYMBOLS_APPLE.shift as string)
-    if (parsed.mod || parsed.meta) out.push(SYMBOLS_APPLE.mod as string)
-  } else {
-    // Everywhere else: Ctrl, Win, Alt, Shift.
-    if (parsed.ctrl || parsed.mod) out.push(NAMES_OTHER.ctrl as string)
-    if (parsed.meta) out.push(NAMES_OTHER.meta as string)
-    if (parsed.alt) out.push(NAMES_OTHER.alt as string)
-    if (parsed.shift) out.push(NAMES_OTHER.shift as string)
-  }
-  const key = parsed.key
-  out.push(
-    KEY_LABELS[key] ??
-      (key.length === 1 ? key.toUpperCase() : key[0]?.toUpperCase() + key.slice(1)),
-  )
-  return out
-}
-
-/** One string for tooltips and menus: `⌘⇧O` on a Mac, `Ctrl+Shift+O` elsewhere. */
-function formatHotkey(combo: string, apple = isApplePlatform()) {
-  return hotkeyKeys(combo, apple).join(apple ? "" : "+")
-}
-
-/** The `aria-keyshortcuts` value for a combo, covering both platforms for `mod`. */
-function hotkeyAria(combo: string) {
-  return combo
-    .split(",")
-    .flatMap((single) => {
-      const p = parseHotkey(single)
-      const tail = [
-        p.alt ? "Alt" : "",
-        p.shift ? "Shift" : "",
-        p.key.length === 1 ? p.key.toUpperCase() : p.key[0]?.toUpperCase() + p.key.slice(1),
-      ].filter(Boolean)
-      if (p.mod) return [["Meta", ...tail].join("+"), ["Control", ...tail].join("+")]
-      return [[p.meta ? "Meta" : "", p.ctrl ? "Control" : "", ...tail].filter(Boolean).join("+")]
-    })
-    .join(" ")
-}
-
-/** Client-side platform check that renders the same on the server and the first client pass. */
-function useApplePlatform() {
-  return React.useSyncExternalStore(noopSubscribe, isApplePlatform, () => true)
-}
-
-function noopSubscribe() {
-  return () => {}
-}
-
 /* -------------------------------------------------------------------------------------------------
  * useChatcnHotkeys
  * -----------------------------------------------------------------------------------------------*/
@@ -212,8 +114,6 @@ function noopSubscribe() {
 interface UseChatcnHotkeysOptions {
   /** Turn every binding off at once, for example while a dialog owns the keyboard. */
   enabled?: boolean
-  /** Listen on this element instead of the window. */
-  target?: React.RefObject<HTMLElement | null>
 }
 
 /**
@@ -229,7 +129,7 @@ interface UseChatcnHotkeysOptions {
  */
 function useChatcnHotkeys(
   map: HotkeyMap,
-  { enabled = true, target }: UseChatcnHotkeysOptions = {},
+  { enabled = true }: UseChatcnHotkeysOptions = {},
 ) {
   const mapRef = React.useRef(map)
   React.useEffect(() => {
@@ -254,32 +154,19 @@ function useChatcnHotkeys(
         const hit = parsed.find((p) => matchesHotkey(event, p, apple))
         if (!hit) continue
         const modified = hit.mod || hit.meta || hit.ctrl || hit.alt
-        const allowInInput = options.allowInInput ?? modified
-        if (!allowInInput && isEditable(event.target)) continue
+        if (!modified && isEditable(event.target)) continue
         if (event.repeat && modified) {
           event.preventDefault()
           return
         }
-        if (options.preventDefault !== false) event.preventDefault()
+        event.preventDefault()
         handler(event)
         return
       }
     }
-    const node: HTMLElement | Window = target?.current ?? window
-    node.addEventListener("keydown", onKeyDown as EventListener)
-    return () => node.removeEventListener("keydown", onKeyDown as EventListener)
-  }, [enabled, signature, target])
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [enabled, signature])
 }
 
-export type { HotkeyHandler, HotkeyMap, HotkeyOptions, ParsedHotkey, UseChatcnHotkeysOptions }
-export {
-  formatHotkey,
-  hotkeyAria,
-  hotkeyKeys,
-  isApplePlatform,
-  isEditable,
-  matchesHotkey,
-  parseHotkey,
-  useApplePlatform,
-  useChatcnHotkeys,
-}
+export { useChatcnHotkeys }

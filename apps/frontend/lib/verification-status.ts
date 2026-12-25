@@ -82,7 +82,6 @@ export function annotateFlaggedMarkers(
   return text.replace(MARKER_PATTERN, (marker, label: string, offset: number) => {
     if (!knownLabels.has(label)) return marker;
     const position = offset - leading;
-    if (position < 0 || position >= answer.length) return marker;
     const hit = flagged.find(
       ({ claim }) =>
         claim.start <= position &&

@@ -32,8 +32,6 @@ function resizeTextarea(el: HTMLTextAreaElement) {
 interface UseChatcnAutoResizeOptions {
   /** The controlled value. Pass it so the textarea re-measures when the value changes in code. */
   value?: string
-  /** Turn sizing off, for example for a fixed-height variant. Default true. */
-  enabled?: boolean
 }
 
 /**
@@ -43,19 +41,19 @@ interface UseChatcnAutoResizeOptions {
  */
 function useChatcnAutoResize(
   ref: React.RefObject<HTMLTextAreaElement | null>,
-  { value, enabled = true }: UseChatcnAutoResizeOptions = {},
+  { value }: UseChatcnAutoResizeOptions = {},
 ) {
   // Value changes made in code (clear after send, insert a transcript).
   useIsoLayoutEffect(() => {
     const el = ref.current
-    if (!el || !enabled || supportsFieldSizing()) return
+    if (!el || supportsFieldSizing()) return
     resizeTextarea(el)
-  }, [ref, value, enabled])
+  }, [ref, value])
 
   // Typing in uncontrolled mode, and width changes that re-wrap the text.
   React.useEffect(() => {
     const el = ref.current
-    if (!el || !enabled || supportsFieldSizing()) return
+    if (!el || supportsFieldSizing()) return
     const onInput = () => resizeTextarea(el)
     el.addEventListener("input", onInput)
     let width = el.offsetWidth
@@ -70,8 +68,7 @@ function useChatcnAutoResize(
       observer.disconnect()
       el.style.height = ""
     }
-  }, [ref, enabled])
+  }, [ref])
 }
 
-export type { UseChatcnAutoResizeOptions }
 export { resizeTextarea, supportsFieldSizing, useChatcnAutoResize }

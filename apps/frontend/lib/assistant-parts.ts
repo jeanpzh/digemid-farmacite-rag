@@ -7,10 +7,6 @@ import type {
 } from "@/lib/validation/rag-stream";
 
 type TextPart = Extract<ChatMessage["parts"][number], { type: "text" }>;
-type CitationPartData = Extract<
-  ChatMessage["parts"][number],
-  { type: "data-citation" }
->;
 
 export function getAssistantText(parts: ChatMessage["parts"]) {
   return parts
@@ -25,44 +21,19 @@ export function getAssistantCitations(parts: ChatMessage["parts"]) {
     if (part.type !== "data-citation") {
       continue;
     }
-    const citationPart: CitationPartData = part;
-    citations.set(citationPart.data.label, citationPart.data);
+    citations.set(part.data.label, part.data);
   }
   return [...citations.values()];
 }
 
-export function getAssistantMetrics(
-  parts: ChatMessage["parts"],
-): TurnMetrics | null {
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    const part = parts[index];
-    if (part.type === "data-metrics") {
-      return part.data;
-    }
-  }
-  return null;
+export function getAssistantMetrics(parts: ChatMessage["parts"]): TurnMetrics | null {
+  return parts.findLast((part) => part.type === "data-metrics")?.data ?? null;
 }
 
-export function getAssistantSafety(
-  parts: ChatMessage["parts"],
-): SafetyTriage | null {
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    const part = parts[index];
-    if (part.type === "data-safety") {
-      return part.data;
-    }
-  }
-  return null;
+export function getAssistantSafety(parts: ChatMessage["parts"]): SafetyTriage | null {
+  return parts.findLast((part) => part.type === "data-safety")?.data ?? null;
 }
 
-export function getAssistantComparison(
-  parts: ChatMessage["parts"],
-): ComparisonReady | null {
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    const part = parts[index];
-    if (part.type === "data-comparison") {
-      return part.data;
-    }
-  }
-  return null;
+export function getAssistantComparison(parts: ChatMessage["parts"]): ComparisonReady | null {
+  return parts.findLast((part) => part.type === "data-comparison")?.data ?? null;
 }

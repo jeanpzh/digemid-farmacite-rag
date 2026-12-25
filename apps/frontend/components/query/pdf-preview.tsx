@@ -20,7 +20,7 @@ import {
   MAX_PDF_SCALE,
   MIN_PDF_SCALE,
 } from "@/lib/pdf-controls";
-import type { Citation } from "@/lib/validation/query";
+import type { Citation } from "@/lib/validation/rag-stream";
 
 type PdfCitation = {
   excerpt: string;
@@ -163,8 +163,7 @@ function PdfDocumentViewer({
     return fallback;
   }
 
-  const totalPages = numPages;
-  const canGoNext = totalPages !== null && page < totalPages;
+  const canGoNext = numPages !== null && page < numPages;
   const controlClassName =
     "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-foreground";
   const pdf = (
@@ -201,7 +200,7 @@ function PdfDocumentViewer({
               disabled={page <= 1}
               onClick={() =>
                 setPage((currentPage) =>
-                  getAdjacentPdfPage(currentPage, -1, totalPages ?? 1),
+                  getAdjacentPdfPage(currentPage, -1, numPages ?? 1),
                 )
               }
               type="button"
@@ -209,7 +208,7 @@ function PdfDocumentViewer({
               <ChevronLeftIcon className="size-4" aria-hidden="true" />
             </button>
             <span className="min-w-20 text-center text-[11px] font-medium tabular-nums text-foreground">
-              Página {page} de {totalPages ?? "—"}
+              Página {page} de {numPages ?? "—"}
             </span>
             <button
               aria-label="Página siguiente"
@@ -217,7 +216,7 @@ function PdfDocumentViewer({
               disabled={!canGoNext}
               onClick={() =>
                 setPage((currentPage) =>
-                  getAdjacentPdfPage(currentPage, 1, totalPages ?? 1),
+                  getAdjacentPdfPage(currentPage, 1, numPages ?? 1),
                 )
               }
               type="button"

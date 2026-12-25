@@ -1,4 +1,3 @@
-const THIN = " ";
 const currencyFormatterCache = new Map<string, Intl.NumberFormat>();
 
 function getCurrencyFormatter(currency: string, locale: string | undefined, digits: number) {
@@ -14,13 +13,6 @@ function getCurrencyFormatter(currency: string, locale: string | undefined, digi
     currencyFormatterCache.set(key, formatter);
   }
   return formatter;
-}
-
-/** Token count with thin-space grouping: 48 210. */
-export function formatTokenCount(n: number) {
-  return Math.round(n)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, THIN);
 }
 
 /**
