@@ -50,5 +50,5 @@ test("splits draft prose into unchecked preview sentences without citation marke
     "La dosis habitual es 500 mg cada 6 horas [S1]. No exceder 4 g diarios [S2].",
   );
   assert.equal(parts.length, 2);
-  assert.equal(parts[0].text, "La dosis habitual es 500 mg cada 6 horas .");
+  assert.equal(parts[0].text, "La dosis habitual es 500 mg cada 6 horas.");
 });

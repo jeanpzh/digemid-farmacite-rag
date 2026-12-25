@@ -85,7 +85,7 @@ export function computeGroundingSummary(
 
 /** Lightweight client-side sentence split used only while verification is still running. */
 export function splitDraftSentences(text: string): GroundedSentence[] {
-  const cleaned = text.replace(/\[S\d+\]/g, "").trim();
+  const cleaned = text.replace(/\s*\[S\d+\]/g, "").trim();
   if (!cleaned) return [];
   const parts = cleaned
     .split(/(?<=[.!?])\s+|\n+/)
