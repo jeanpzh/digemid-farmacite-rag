@@ -31,6 +31,13 @@ from app.services.turn_metrics import (
 
 MAX_HISTORY_MESSAGES = 6
 
+# The app has no reviewed Quechua text for this case, so it answers in plain Spanish.
+_REWRITE_FAILED_TEXT = (
+    "No pude traducir tu pregunta en este momento. Inténtalo de nuevo en unos minutos, o elige «Español» y escríbela en español.\n\n"
+    "Si es una emergencia, llama ahora al SAMU (106) o a los Bomberos (116). "
+    "Si piensas hacerte daño, llama gratis a la Línea 113."
+)
+
 
 @runtime_checkable
 class DocumentRetriever(Protocol):
@@ -123,6 +130,7 @@ class ChatService:
         effective_language: ResponseLanguage = language
         rewritten_query: str | None = None
         working_question = question
+        rewrite_failed = False
 
         try:
             if _is_non_query(question, history):
@@ -153,6 +161,7 @@ class ChatService:
                     history=history,
                     force=(language == "quz"),
                 )
+                rewrite_failed = rewrite.failed
                 if rewrite.detected_quechua:
                     effective_language = "quz"
                 if rewrite.was_rewritten:
@@ -200,6 +209,17 @@ class ChatService:
                         rewritten_query=rewritten_query,
                     )
                     return
+
+            if rewrite_failed:
+                clock.mark("first_token")
+                yield TextDelta(text=_REWRITE_FAILED_TEXT)
+                yield _build_turn_metrics(
+                    clock,
+                    cache_status="bypass" if self._answer_cache is not None else None,
+                    language=metric_lang,
+                    reading_level=metric_level,
+                )
+                return
 
             if is_standard_spanish and self._medicine_card_store is not None:
                 with clock.stage("medicine_card"):

@@ -226,3 +226,11 @@ def test_chat_service_and_vercel_stream_emit_data_comparison_event():
     assert "data-metrics" in types
     metrics_payload = [p["data"] for p in payloads if p["type"] == "data-metrics"][-1]
     assert metrics_payload["answer_source"] == "comparison"
+
+
+def test_match_published_documents_does_not_match_strength_inside_another():
+    docs = [
+        {"id": 1, "doc_hash": "h40", "filename": "SIMETICONA40_TABLETA.pdf", "source_url": None},
+        {"id": 2, "doc_hash": "h240", "filename": "SIMETICONA 240 mg CAPSULA.pdf", "source_url": None},
+    ]
+    assert [d["id"] for d in _match_published_documents("simeticona 40 mg", docs)] == [1]

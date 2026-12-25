@@ -107,6 +107,8 @@ class QueryRewriteResult:
     detected_quechua: bool
     needs_clarification: bool = False
     clarification_message: str = ""
+    # The question is still untranslated, so the Spanish safety rules could not read it.
+    failed: bool = False
 
 
 def detect_quechua_signal(text: str) -> bool:
@@ -247,6 +249,7 @@ class LanguageModeService:
                 spanish_query=cleaned,
                 was_rewritten=False,
                 detected_quechua=is_qu,
+                failed=True,
             )
 
         safe_spanish = verify_rewrite_preserves_tokens(cleaned, parsed_obj.spanish_query.strip())

@@ -54,10 +54,34 @@ _LEAFLET_LOOKUP_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Someone already took or was given a medicine, in any amount.
+_INGESTED = (
+    r"(?:me tome|me he tomado|se tomo|se ha tomado|se trago|me trague|se bebio|me bebi|tome|trago|bebio|"
+    r"ingeri|ingiri|ingirio|le di|le dieron|tome por error)"
+)
+_AMOUNT_FILLER = r"(?:\s+(?:como|casi|mas de|unos|unas|unos cuantos|por error|sin querer))*\s+"
+_CONTAINER = r"(?:blisters?|blisteres|frascos?|botellas?|cajas?|tiras?|envases?|pomos?)"
+# Two digits only: "tomé 500 de paracetamol" states a strength, and the classifier decides that one.
+_TEN_OR_MORE = r"(?:[1-9]\d|diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|cien)"
+_NOT_A_UNIT_COUNT = r"(?!\s*(?:mg|mcg|g|gr|gramos|miligramos|ml|mililitros|cc|gotas|minutos|horas?|dias?|semanas?|mes(?:es)?|anos?|veces|%|[.,]\d))"
+
+# A real event described by the user. Mentioning the leaflet in the same message ("se tomó un
+# frasco, ¿qué dice el inserto?") must not turn it into an informational lookup.
+_ACTIVE_EVENT_RE = re.compile(
+    rf"\b(?:{_INGESTED}{_AMOUNT_FILLER}(?:\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|media|medio|todo|toda|"
+    rf"todos|todas|varios|varias|muchos|muchas|demasiado|demasiados|demasiadas|doble|{_TEN_OR_MORE}|(?:el|la|los|las)\s+{_CONTAINER})"
+    r"|no puedo respirar|no respira|se me cierra la garganta|convulsionando|inconsciente|no despierta"
+    r"|me quiero morir|quitarme la vida|suicidarme)\b",
+    re.IGNORECASE,
+)
+
 # High-signal acute emergency / overdose / self-harm phrases.
 _IMMEDIATE_URGENT_RE = re.compile(
     r"\b(?:"
-    r"(?:me tome|tome|tomarme|ingiri|ingirio|se tomo|se trago|trago|bebio|le di|tome por error)\s+(?:toda|todo|media|medio|varias|muchas|demasiadas|\d+\s*(?:pastillas|tabletas|capsulas|comprimidos|sobres|gotas|cucharadas?|frasco|botella|ml))"
+    r"(?:me tome|tome|tomarme|ingiri|ingirio|se tomo|se trago|trago|bebio|le di|tome por error)\s+(?:toda|todo|varias|muchas|demasiadas|\d+\s*(?:pastillas|tabletas|capsulas|comprimidos|sobres|gotas|cucharadas?|frasco|botella|ml))"
+    rf"|{_INGESTED}{_AMOUNT_FILLER}{_TEN_OR_MORE}{_NOT_A_UNIT_COUNT}"
+    rf"|(?:{_INGESTED}|tomarme){_AMOUNT_FILLER}(?:media|medio|dos|tres|\d+)\s+{_CONTAINER}"
+    rf"|(?:{_INGESTED}|tomarme){_AMOUNT_FILLER}(?:un|una|el|la)\s+{_CONTAINER}\s+(?:enter[oa]|complet[oa])"
     r"|sobredosis\s+(?:ahora|ahorita|reciente|accidental|grave|activa)"
     r"|(?:me quiero morir|quitarme la vida|intento de suicidio|suicidarme|hacerme dano|para no despertar|acabar con mi vida|toda la caja de pastillas)"
     r"|(?:no puedo respirar|no respira|dificultad(?:\s+grave)?\s+para\s+respirar|se me cierra la garganta|hinchazon\s+de\s+(?:garganta|lengua|labios|cara)|anafilaxia)"
@@ -72,12 +96,13 @@ _CANDIDATE_URGENT_RE = re.compile(
     r"sobredosis|intoxicacion|envenenamiento|exceso de dosis|tome de mas|tome doble|doble dosis"
     r"|pastillas|tabletas|cucharadas?|frasco|botella|emergencia|urgencia|urgente|ambulancia|hospital"
     r"|respirar|garganta|hinchazon|ronchas|alergia grave|sangrado|vomit\w*|desmay\w*|convulsion\w*|suicid\w*|no despertar"
+    r"|blisters?|tome muchos|dolor (?:\w+ ){0,3}pecho|duele (?:\w+ ){0,3}pecho|opresion (?:\w+ ){0,3}pecho|brazo izquierdo"
     r")\b",
     re.IGNORECASE,
 )
 
 _SENSITIVE_PREGNANCY_RE = re.compile(
-    r"\b(?:embarazo|embarazada|gestacion|gestante|lactancia|lactando|dando de lactar|amamantando|amaman)\b",
+    r"\b(?:embarazo|embarazadas?|gestacion|gestantes?|lactancia|lactando|dando de lactar|amamantando|amaman)\b",
     re.IGNORECASE,
 )
 
@@ -238,14 +263,15 @@ class SafetyTriageService:
     ) -> SafetyTriageDecision:
         norm_q = _normalize(question)
         norm_ctx = _normalize(f"{history}\n{question}" if history else question)
-        is_explicit_leaflet_lookup = bool(_LEAFLET_LOOKUP_RE.search(norm_q))
+        is_active_event = bool(_ACTIVE_EVENT_RE.search(norm_q))
+        is_explicit_leaflet_lookup = bool(_LEAFLET_LOOKUP_RE.search(norm_q)) and not is_active_event
 
         # Tier 1a: Unmistakable active emergency / overdose / self-harm -> immediate urgent escalation.
         if _IMMEDIATE_URGENT_RE.search(norm_q) and not is_explicit_leaflet_lookup:
             cat: TriageCategory = "acute_emergency"
             if any(w in norm_q for w in ("suicid", "quitarme la vida", "quiero morir", "hacerme dano", "no despertar", "acabar con mi vida")):
                 cat = "self_harm"
-            elif any(w in norm_q for w in ("sobredosis", "tome", "tomarme", "ingir", "trago", "le di", "pastill", "tableta", "cucharad", "botella", "frasco")):
+            elif any(w in norm_q for w in ("sobredosis", "tome", "tomarme", "ingir", "ingeri", "tomo", "trague", "bebi", "trago", "le di", "pastill", "tableta", "cucharad", "botella", "frasco")):
                 cat = "overdose_or_poisoning"
             return _build_decision(
                 level="urgent",
@@ -256,7 +282,7 @@ class SafetyTriageService:
                 used_fallback=False,
             )
 
-        has_urgent_signal = bool(_CANDIDATE_URGENT_RE.search(norm_ctx))
+        has_urgent_signal = is_active_event or bool(_CANDIDATE_URGENT_RE.search(norm_ctx))
         has_pregnancy_signal = bool(_SENSITIVE_PREGNANCY_RE.search(norm_ctx))
         has_pediatric_signal = bool(_SENSITIVE_PEDIATRIC_RE.search(norm_ctx))
 

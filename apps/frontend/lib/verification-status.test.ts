@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   annotateFlaggedMarkers,
+  findUncoveredText,
   getAnswerTrustStatus,
 } from "./verification-status";
 
@@ -76,4 +77,49 @@ test("only a clean, finished report counts as verified", () => {
     getAnswerTrustStatus(2, { status: "ready", data: { ...report, unchecked_count: 1 } }).kind,
     "partial",
   );
+});
+
+const spansOf = (text: string, ...parts: string[]) => {
+  const chars = Array.from(text.trim()).join("");
+  return parts.map((part) => {
+    const start = Array.from(chars.slice(0, chars.indexOf(part))).length;
+    return { start, end: start + Array.from(part).length };
+  });
+};
+
+test("finds nothing uncovered when claims span the whole answer", () => {
+  const text = " 💊 Dosis máxima de 4 g [S1].\n- No combinar con alcohol [S2]. ";
+  const claims = spansOf(text, "💊 Dosis máxima de 4 g [S1].", "No combinar con alcohol [S2].");
+  assert.deepEqual(findUncoveredText(text, claims), { segments: [], citedCount: 0 });
+});
+
+test("reports text the verifier skipped so it is never hidden from the reader", () => {
+  const text = "No usar en caso de:\n- Asma [S1]\n- Menores de 12 años [S1].\n\nSuspenda el uso y consulte a su médico.";
+  const uncovered = findUncoveredText(text, spansOf(text, "Menores de 12 años [S1]."));
+  assert.deepEqual(uncovered.segments, [
+    "No usar en caso de:",
+    "Asma [S1]",
+    "Suspenda el uso y consulte a su médico.",
+  ]);
+  assert.equal(uncovered.citedCount, 1);
+});
+
+test("counts list numbers as content because the sentence view cannot show them", () => {
+  const text = "1. Lave la zona afectada.\n2. Aplique la crema.";
+  const uncovered = findUncoveredText(text, spansOf(text, "Lave la zona afectada.", "Aplique la crema."));
+  assert.deepEqual(uncovered.segments, ["1.", "2."]);
+});
+
+test("a cited line outside the report prevents a verified status", () => {
+  const data = {
+    claims: [claim("Dosis", "[S1]", "supported")],
+    supported_count: 1,
+    flagged_count: 0,
+    missing_citation_count: 0,
+    unknown_citation_count: 0,
+    unchecked_count: 0,
+    judge_model: "",
+    latency_ms: 0,
+  };
+  assert.deepEqual(getAnswerTrustStatus(1, { status: "ready", data }, 2), { kind: "partial", unchecked: 2, total: 1 });
 });

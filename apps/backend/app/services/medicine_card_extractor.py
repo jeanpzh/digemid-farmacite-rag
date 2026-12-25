@@ -194,10 +194,45 @@ def _anchor_field_to_chunk(
     elif field_item.source_page not in valid_pages:
         chosen = best_overall
 
+    # Users read the excerpt as a quote from the leaflet, so it must be one. When the model
+    # paraphrased or invented it, show the real passage instead.
     excerpt = field_item.source_excerpt.strip()
-    if len(excerpt) < 20:
-        excerpt = str(chosen["content"]).strip()[:600]
-    return int(chosen["page"]), str(chosen["chunk_id"]), excerpt[:950]
+    if len(excerpt) >= 20:
+        quoted_in = [c for c in chunks if _words(excerpt) in _words(c["content"])]
+        if quoted_in:
+            chosen = next((c for c in quoted_in if int(c["page"]) == field_item.source_page), quoted_in[0])
+            return int(chosen["page"]), str(chosen["chunk_id"]), excerpt[:950]
+    return int(chosen["page"]), str(chosen["chunk_id"]), str(chosen["content"]).strip()[:950]
+
+
+def _words(value: str) -> str:
+    return f" {' '.join(re.findall(r'[a-z0-9]+', normalize_text(value)))} "
+
+
+_AMOUNT_RE = re.compile(r"([1-9]\d{0,2}(?:[., ]\d{3})+(?!\d)|\d+(?:[.,]\d+)?)\s*(mg|mcg|g)(?![a-z])")
+# "1 a 2 g" states 1 g and 2 g.
+_AMOUNT_RANGE_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:-|–|a|o|y)\s*(?=\d+(?:[.,]\d+)?\s*(mg|mcg|g)(?![a-z]))")
+_MG_PER_UNIT = {"mcg": 0.001, "mg": 1.0, "g": 1000.0}
+
+
+def _amounts_in_mg(value: str) -> set[float]:
+    amounts: set[float] = set()
+    for number, unit in _AMOUNT_RE.findall(_AMOUNT_RANGE_RE.sub(r"\1 \2 ; ", normalize_text(value))):
+        is_thousands = re.fullmatch(r"[1-9]\d{0,2}(?:[., ]\d{3})+", number)
+        plain = re.sub(r"[., ]", "", number) if is_thousands else number.replace(",", ".")
+        amounts.add(round(float(plain) * _MG_PER_UNIT[unit], 4))
+    return amounts
+
+
+def is_value_in_document(value_text: str, chunks: list[dict[str, Any]]) -> bool:
+    """Reject values the leaflet does not state: any absent amount, or text that shares few words with it."""
+    document = " ".join(str(c["content"]) for c in chunks)
+    amounts = _amounts_in_mg(value_text)
+    if amounts:
+        return amounts <= _amounts_in_mg(document)
+    tokens = set(re.findall(r"[a-z]{4,}", normalize_text(value_text)))
+    document_words = _words(document)
+    return sum(tok in document_words for tok in tokens) * 2 >= len(tokens)
 
 
 class MedicineCardExtractor:
@@ -363,6 +398,11 @@ class MedicineCardExtractor:
             status = candidate.status
             if status == "candidate" and not candidate.value_text.strip():
                 status = "missing"
+            qualifier = (candidate.qualifier or "").strip()
+            if status == "candidate" and not is_value_in_document(candidate.value_text, all_chunks):
+                # "conflicting" keeps the value visible to the reviewer but out of one-click approval.
+                status = "conflicting"
+                qualifier = f"El valor extraído no aparece en el inserto; requiere revisión. {qualifier}".strip()
             grounded_fields.append(
                 {
                     "field_type": candidate.field_type,
@@ -371,7 +411,7 @@ class MedicineCardExtractor:
                     "value_text": candidate.value_text.strip() or None,
                     "numeric_value": candidate.numeric_value,
                     "unit": (candidate.unit or "").strip() or None,
-                    "qualifier": (candidate.qualifier or "").strip() or None,
+                    "qualifier": qualifier or None,
                     "source_page": page_num,
                     "source_chunk_id": chunk_id,
                     "source_excerpt": excerpt,

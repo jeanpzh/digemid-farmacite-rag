@@ -6,6 +6,9 @@
 @import "./themes/default.css";
 @import "./themes/chatcn.css";
 
+/* Streamdown ships its Markdown classes (list numbers, table spacing) inside its own bundle. */
+@source "../node_modules/streamdown/dist/*.js";
+
 @custom-variant dark (&:is(.dark *));
 
 /* Semantic application tokens derived from the active theme palette (./themes/default.css). */

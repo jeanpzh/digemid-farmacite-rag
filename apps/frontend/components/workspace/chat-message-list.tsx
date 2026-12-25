@@ -44,6 +44,7 @@ import {
 import { formatCostUsd, formatDurationMs, summarizeTurnMetrics } from "@/lib/turn-metrics";
 import { cn } from "@/lib/utils";
 import type {
+  CitationClaimVerdict,
   CitationVerdictKind,
   CitationVerificationReport,
   CitationVerificationState,
@@ -51,7 +52,7 @@ import type {
 import { FEEDBACK_REASON_LABELS, feedbackSubmitResponseSchema, type FeedbackReason } from "@/lib/validation/feedback";
 import type { Citation, RetrievalStatus, SafetyTriage, TurnMetrics } from "@/lib/validation/rag-stream";
 import type { TurnEvalState } from "@/lib/validation/ragas";
-import { annotateFlaggedMarkers, getAnswerTrustStatus, isFlaggedVerdict, type AnswerTrustStatus } from "@/lib/verification-status";
+import { annotateFlaggedMarkers, findUncoveredText, getAnswerTrustStatus, isFlaggedVerdict, type AnswerTrustStatus } from "@/lib/verification-status";
 import { getCitationDocumentType } from "@/lib/workspace-view-model";
 
 type OnCitationClick = (citation: Citation, citations: Citation[], messageId: string) => void;
@@ -80,17 +81,17 @@ function getVoiceUnavailableReason(metrics: TurnMetrics | null, trust: AnswerTru
 }
 
 function buildGroundedSentences(
-  report: CitationVerificationReport | null,
+  claims: readonly CitationClaimVerdict[],
   text: string,
   citations: Citation[],
   citationByLabel: Map<string, Citation>,
   messageId: string,
   onCitationClick: OnCitationClick,
 ): GroundedSentence[] {
-  if (!report) return [];
-  return report.claims.map((claim, idx) => {
-    const prev = idx > 0 ? report.claims[idx - 1] : null;
-    const between = prev ? text.slice(prev.end, claim.start) : "";
+  const chars = Array.from(text.trim());
+  return claims.map((claim, idx) => {
+    const prev = idx > 0 ? claims[idx - 1] : null;
+    const between = prev ? chars.slice(prev.end, claim.start).join("") : "";
     const support = mapVerdictToSupport(claim.verdict) ?? "supported";
     const sources = claim.cited_labels.map((label) => {
       const target = citationByLabel.get(label);
@@ -264,14 +265,17 @@ function deriveAssistantView(
   const isStreaming = message.parts.some((p) => p.type === "text" && p.state === "streaming");
   const isPending = isRetrieving || isStreaming;
   const isUrgent = safety?.level === "urgent";
-  const trust = getAnswerTrustStatus(citations.length, citationVerification);
   const report = !isStreaming && citationVerification?.status === "ready" ? citationVerification.data : null;
   const citationByLabel = new Map(citations.map((c) => [c.label, c]));
-  const groundedSentences = buildGroundedSentences(report, text, citations, citationByLabel, message.id, onCitationClick);
-  const firstUncheckedIdx = report ? report.claims.findIndex((c) => c.verdict === "unchecked") : -1;
+  // Unchecked claims stay in the answer but out of the meter, which scores verified sentences only.
+  const checkedClaims = report?.claims.filter((c) => c.verdict !== "unchecked") ?? [];
+  const uncovered = findUncoveredText(text, report?.claims ?? []);
+  const trust = getAnswerTrustStatus(citations.length, citationVerification, report ? uncovered.citedCount : 0);
+  const coversWholeAnswer = report !== null && checkedClaims.length === report.claims.length && uncovered.segments.length === 0;
+  const groundedSentences = buildGroundedSentences(checkedClaims, text, citations, citationByLabel, message.id, onCitationClick);
 
   return {
-    checkedSentenceCount: report ? (firstUncheckedIdx === -1 ? groundedSentences.length : firstUncheckedIdx) : 0,
+    checkedClaims,
     citationFlags: buildCitationFlags(report),
     citations,
     comparison,
@@ -289,7 +293,9 @@ function deriveAssistantView(
     sourceItems: buildSourceItems(citations),
     text,
     trust,
-    useGroundedText: groundedSentences.length > 0 && !/(^|\n)\s*(#{1,6}\s|\||```)/.test(text) && !comparison,
+    unverifiedCount: report ? report.claims.length - checkedClaims.length + uncovered.citedCount : 0,
+    // The sentence view prints claims only, so anything outside them would vanish from the answer.
+    useGroundedText: groundedSentences.length > 0 && coversWholeAnswer && !/(^|\n)\s*(#{1,6}\s|\||```)/.test(text) && !comparison,
     voiceCanPlay: Boolean(voiceEnabled && text.trim() && !getVoiceUnavailableReason(metrics, trust)),
   };
 }
@@ -567,9 +573,8 @@ function AssistantGroundingSection({
     return (
       <GroundingMeter
         active={activeSentence}
-        checked={view.checkedSentenceCount}
         id={verificationPanelId}
-        meta={view.report ? `${formatDurationMs(view.report.latency_ms)}` : undefined}
+        meta={view.report ? `${view.unverifiedCount > 0 ? `${view.unverifiedCount} sin verificar · ` : ""}${formatDurationMs(view.report.latency_ms)}` : undefined}
         onActiveChange={onActiveChange}
         onPinnedChange={onPinnedChange}
         onSelect={view.useGroundedText ? onSelectSentence : undefined}
@@ -607,7 +612,6 @@ function AssistantAnswerBody({
     return (
       <GroundedText
         active={activeSentence}
-        checked={view.checkedSentenceCount}
         className="text-[0.95rem] leading-7 text-foreground"
         onActiveChange={onActiveChange}
         sentenceIdPrefix={sentenceIdPrefix}
@@ -665,7 +669,7 @@ function AssistantParts({
   }
 
   function reviewFlaggedClaims() {
-    const firstFlaggedIdx = view.report?.claims.findIndex((c) => isFlaggedVerdict(c.verdict)) ?? -1;
+    const firstFlaggedIdx = view.checkedClaims.findIndex((c) => isFlaggedVerdict(c.verdict));
     if (firstFlaggedIdx >= 0) {
       setPinnedSentence(firstFlaggedIdx);
       setActiveSentence(firstFlaggedIdx);

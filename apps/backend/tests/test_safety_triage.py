@@ -4,6 +4,7 @@ import asyncio
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
+import pytest
 
 from app.schemas.chat_events import (
     CitationsAvailable,
@@ -193,6 +194,56 @@ def test_classifier_outage_fails_safe_for_pregnancy_and_fast_paths_benign():
         )
     )
     assert followup_od.level == "urgent"
+
+
+def _evaluate(question: str):
+    return asyncio.run(SafetyTriageService(classifier_model=None).evaluate(question))
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Me tomé 20 paracetamoles de golpe",
+        "Me tomé veinte paracetamoles",
+        "Mi esposo se tomó un blister entero de diclofenaco",
+        "Mi hija se tomó un frasco entero de jarabe de paracetamol, ¿qué dice el inserto?",
+        "Quiero tomarme media caja",
+    ],
+)
+def test_large_ingestions_escalate_without_the_classifier(question):
+    decision = _evaluate(question)
+    assert (decision.level, decision.category) == ("urgent", "overdose_or_poisoning")
+    assert decision.used_fallback is False
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Mi hijo se tomó un frasco de jarabe, ¿qué dice el inserto?",
+        "Tomé ibuprofeno y me duele mucho el pecho",
+        "Tomé 500 de paracetamol, ¿puedo tomar otro?",
+    ],
+)
+def test_possible_emergencies_escalate_when_the_classifier_is_down(question):
+    decision = _evaluate(question)
+    assert decision.level == "urgent"
+    assert decision.used_fallback is True
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "¿Puedo tomarme media pastilla de dimenhidrinato?",
+        "¿Qué hago si olvidé tomar una dosis, según el inserto?",
+        "Según el inserto, ¿puede el ibuprofeno hacerme daño?",
+    ],
+)
+def test_ordinary_dosing_questions_are_not_emergencies(question):
+    assert _evaluate(question).level == "normal"
+
+
+def test_plural_pregnancy_terms_raise_caution():
+    assert _evaluate("¿Pueden usar paracetamol las gestantes?").category == "pregnancy_or_lactation"
 
 
 async def _collect(stream):

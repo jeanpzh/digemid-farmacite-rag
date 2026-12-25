@@ -197,3 +197,35 @@ def test_match_extracted_package_distinguishes_strengths_combos_and_out_of_corpu
     )
     assert status_non == "not_in_corpus"
     assert cands_non == []
+
+
+def test_match_extracted_package_does_not_confuse_acids_or_strength_substrings():
+    aspirin = {
+        **_sample_catalog()[0],
+        "filename": "ACIDO_ACETILSALICILICO500_Tableta.pdf",
+        "display_name": "Ácido acetilsalicílico 500 mg Tableta",
+        "active_ingredient": "ácido acetilsalicílico",
+    }
+    status, candidates, _ = match_extracted_package(
+        ExtractedMedicinePackage(
+            active_ingredient="ácido mefenámico", strength="500 mg", formulation="tableta", confidence="high"
+        ),
+        catalog=[aspirin],
+    )
+    assert status != "exact_candidate"
+    assert candidates == []
+
+    simeticona_240 = {
+        **_sample_catalog()[0],
+        "filename": "SIMETICONA240.pdf",
+        "display_name": "Simeticona 240 mg Tableta",
+        "active_ingredient": "simeticona",
+        "strength": "",
+    }
+    status, _, _ = match_extracted_package(
+        ExtractedMedicinePackage(
+            active_ingredient="simeticona", strength="40 mg", formulation="tableta", confidence="high"
+        ),
+        catalog=[simeticona_240],
+    )
+    assert status != "exact_candidate"

@@ -20,12 +20,16 @@ from app.services.chat import ChatService
 from app.services.medicine_card_extractor import (
     ExtractedFieldCandidate,
     _anchor_field_to_chunk,
+    is_value_in_document,
 )
 from app.services.medicine_card_store import (
     MedicineCardLookupResult,
     MedicineCardStore,
     _resolve_matching_cards,
+    contains_strength,
     detect_allowlist_intent,
+    format_value_with_unit,
+    normalize_formulation,
 )
 from app.services.safety_triage import SafetyTriageService
 
@@ -167,37 +171,106 @@ def test_entity_resolution_isolates_presentations_and_combinations():
     assert [c["id"] for c in single] == [4]
 
 
+def _field(field_type: str, population: str, value: str, unit: str = "") -> dict[str, Any]:
+    return {
+        "id": 10,
+        "field_type": field_type,
+        "population": population,
+        "value_text": value,
+        "unit": unit,
+        "qualifier": None,
+        "source_document_id": 19,
+        "source_doc_hash": "hash",
+        "source_filename": "PARACETAMOL500_Tableta.pdf",
+        "source_page": 2,
+        "source_chunk_id": "chunk-2",
+        "source_excerpt": "Texto del inserto.",
+    }
+
+
+def _store(cards: list[dict[str, Any]], fields: list[dict[str, Any]]) -> MedicineCardStore:
+    engine = MagicMock()
+    execute = engine.connect.return_value.__enter__.return_value.execute
+    execute.side_effect = lambda _sql, params: MagicMock(
+        mappings=lambda: MagicMock(all=lambda: [f for f in fields if f["field_type"] == params["field_type"]])
+    )
+    store = MedicineCardStore(db_engine=engine, collection="digemid", enabled=True)
+    store._load_live_reviewed_cards = lambda: cards  # type: ignore[method-assign]
+    return store
+
+
 def test_pediatric_population_never_receives_adult_max_dose():
-    store = MedicineCardStore(db_engine=MagicMock(), collection="digemid", enabled=True)
-    store._load_live_reviewed_cards = lambda: [_sample_cards()[0]]  # type: ignore[method-assign]
-    store._select_reviewed_field = lambda card_id, intent, pop: (  # type: ignore[method-assign]
-        None if pop == "pediatrico" else {
-            "id": 10,
-            "field_type": "max_daily_dose",
-            "population": "adultos",
-            "value_text": "4 g (4000 mg)",
-            "unit": "mg/día",
-            "qualifier": "Solo adultos >= 50 kg.",
-            "source_document_id": 19,
-            "source_doc_hash": "hash-para-500",
-            "source_filename": "PARACETAMOL500_Tableta.pdf",
-            "source_page": 2,
-            "source_chunk_id": "chunk-2",
-            "source_excerpt": "La dosis máxima diaria en adultos es de 4 g.",
-        }
-    )
+    store = _store([_sample_cards()[0]], [_field("max_daily_dose", "adultos", "4 g (4000 mg)", "mg/día")])
 
-    pediatric_res = store.lookup_for_chat(
-        "¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta para un niño de 10 kg?"
-    )
-    assert pediatric_res.status == "missing_field"
+    child = store.lookup_for_chat("¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta para niños?")
+    assert child.status == "missing_field"
 
-    adult_res = store.lookup_for_chat(
-        "¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta en adultos?"
-    )
-    assert adult_res.status == "hit"
-    assert "4 g" in (adult_res.answer_text or "")
-    assert adult_res.citations[0].location.page == 2
+    adult = store.lookup_for_chat("¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta en adultos?")
+    assert adult.status == "hit"
+    assert "4 g" in (adult.answer_text or "")
+    assert adult.citations[0].location.page == 2
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "para mi hijo de 8 años",
+        "para un niño de 10 kg",
+        "en adultos con insuficiencia hepática",
+        "si tomo alcohol",
+        "en adultos mayores",
+        "con clorfenamina",
+        "con ibuprofeno",
+    ],
+)
+def test_a_detail_the_card_does_not_explain_goes_to_rag(detail):
+    store = _store([_sample_cards()[0]], [_field("max_daily_dose", "adultos", "4 g")])
+    result = store.lookup_for_chat(f"¿Cuál es la dosis máxima diaria de paracetamol 500 mg tableta {detail}?")
+    assert result.status == "not_eligible"
+
+
+def test_pregnancy_advice_is_not_reused_for_breastfeeding():
+    store = _store([_sample_cards()[0]], [_field("pregnancy", "embarazo", "Usar la dosis mínima eficaz.")])
+    assert store.lookup_for_chat("¿Puedo tomar paracetamol 500 mg en el embarazo?").status == "hit"
+    assert store.lookup_for_chat("¿Puedo tomar paracetamol 500 mg durante la lactancia?").status == "missing_field"
+
+
+def _card(name: str, strength: str, formulation: str) -> dict[str, Any]:
+    return {
+        **_sample_cards()[0],
+        "display_name": f"{name} {strength} {formulation}",
+        "active_ingredient": name,
+        "strength": strength,
+        "formulation": normalize_formulation(formulation),
+    }
+
+
+@pytest.mark.parametrize(
+    ("question", "card"),
+    [
+        ("dosis máxima de ácido mefenámico", _card("ácido acetilsalicílico", "500 mg", "tableta")),
+        ("dosis máxima de simeticona 40 mg", _card("simeticona", "240 mg", "cápsula blanda")),
+        ("contraindicaciones de clotrimazol 2% crema", _card("clotrimazol", "1%", "crema")),
+        ("dosis máxima de diclofenaco dietilamina gel", _card("diclofenaco sódico", "10 mg/g", "gel")),
+        ("dosis máxima de paracetamol", _sample_cards()[2]),
+    ],
+)
+def test_a_card_for_another_product_never_matches(question, card):
+    assert _resolve_matching_cards(question, [card]) == []
+
+
+def test_salt_name_is_optional():
+    card = _card("diclofenaco sódico", "10 mg/g", "gel")
+    assert _resolve_matching_cards("dosis máxima de diclofenaco gel", [card]) == [card]
+
+
+def test_strength_formulation_and_units_keep_their_meaning():
+    assert contains_strength("Simeticona 240 mg", "40mg") is False
+    assert contains_strength("Simeticona 40 mg", "40mg") is True
+    assert normalize_formulation("Solución tópica") == "solucion topica"
+    assert normalize_formulation("Polvo para solución oral") == "polvo"
+    assert format_value_with_unit("60 mg", "mg/kg/día") == "60 mg/kg/día"
+    assert format_value_with_unit("4 g (4000 mg)", "mg/día") == "4 g (4000 mg)"
 
 
 def test_chat_service_serves_card_fast_path_and_keeps_safety_triage_first():
@@ -304,3 +377,36 @@ def test_anchor_field_to_chunk_repairs_wrong_page_from_verbatim_excerpt():
     page, chunk_id, _ = _anchor_field_to_chunk(candidate, chunks)
     assert page == 3
     assert chunk_id == "ch-p3"
+
+
+def test_an_invented_excerpt_is_replaced_by_the_real_passage():
+    chunks = [{"chunk_id": "c1", "page": 1, "content": "La dosis máxima diaria es de 3 g de paracetamol en 24 horas."}]
+    candidate = ExtractedFieldCandidate(
+        field_type="max_daily_dose",
+        population="adultos",
+        status="candidate",
+        value_text="4 g",
+        source_page=1,
+        source_excerpt="Los adultos pueden tomar hasta 4 g de paracetamol al día.",
+    )
+    assert _anchor_field_to_chunk(candidate, chunks) == (1, "c1", chunks[0]["content"])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("3 g (3000 mg)", True),
+        ("3.000 mg al día", True),
+        ("1 g por toma", True),
+        ("4 g", False),
+        ("4 g (8 tabletas de 500 mg)", False),
+        ("Hipersensibilidad al paracetamol", True),
+        ("Glaucoma, epilepsia y porfiria", False),
+    ],
+)
+def test_values_must_be_stated_in_the_leaflet(value, expected):
+    chunks = [
+        {"content": "Tome 1 a 2 tabletas de 500 mg, o de 1 a 2 g, sin exceder 3 g en 24 horas."},
+        {"content": "No tome este medicamento si tiene hipersensibilidad al paracetamol."},
+    ]
+    assert is_value_in_document(value, chunks) is expected

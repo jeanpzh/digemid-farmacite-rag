@@ -15,6 +15,7 @@ from app.configs.prompts import (
 from app.schemas.chat_events import SafetyTriageApplied, TextDelta, TurnMetricsReported
 from app.services.chat import ChatService
 from app.services.language_mode import (
+    LanguageModeService,
     QueryRewriteResult,
     detect_quechua_signal,
     select_answer_prompt,
@@ -138,3 +139,36 @@ def test_chat_service_rewrites_quechua_before_safety_triage_and_retrieval():
     assert used_prompts[-1] is PLAIN_SPANISH_ANSWER_PROMPT
     plain_metrics = [e for e in plain_events if isinstance(e, TurnMetricsReported)][-1]
     assert plain_metrics.reading_level == "plain"
+
+
+def test_failed_rewrite_gives_emergency_numbers_instead_of_an_unchecked_answer():
+    class DownModel:
+        def with_structured_output(self, *args, **kwargs):
+            return self
+
+        async def ainvoke(self, prompt):
+            raise RuntimeError("model unavailable")
+
+    class FailingRetriever:
+        async def ainvoke(self, query, *, history=""):
+            raise AssertionError("RAG must not answer a question that safety triage could not read")
+
+    chat = ChatService(
+        document_retriever=FailingRetriever(),
+        context_formatter=None,
+        answer_streamer=None,
+        safety_triage=SafetyTriageService(classifier_model=None),
+        language_mode=LanguageModeService(DownModel()),
+    )
+
+    async def _run(text: str):
+        return [ev async for ev in chat.stream([HumanMessage(content=text)], language="quz")]
+
+    events = asyncio.run(_run("Chunka pichqayuq paracetamol tabletata upyaruni, wiksáy nanawan"))
+    answer = "".join(e.text for e in events if isinstance(e, TextDelta))
+    assert "106" in answer and "116" in answer
+    assert isinstance(events[-1], TurnMetricsReported)
+
+    # Triage still reads what was written in Spanish.
+    urgent = asyncio.run(_run("Me tomé 20 pastillas de paracetamol"))
+    assert any(isinstance(e, SafetyTriageApplied) and e.level == "urgent" for e in urgent)
