@@ -1,7 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "Cited RAG API over DIGEMID leaflets"
 authors = [
     { name = "jeanpzh", email = "jeanpier.jeanjelo@gmail.com" }
 ]

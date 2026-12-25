@@ -30,51 +30,37 @@ def create_model(config: Settings = settings):
     )
 
 
-def create_router_model(config: Settings = settings):
-    provider = config.resolved_router_provider
+def _chat_model(config: Settings, provider: str, model: str, max_tokens: int):
     if provider == "bedrock":
         return ChatBedrockConverse(
-            model=config.router_model_name,
+            model=model,
             region_name=config.aws_region,
             credentials_profile_name=config.aws_profile,
             temperature=0,
-            max_tokens=config.router_max_tokens,
+            max_tokens=max_tokens,
         )
     if provider == "ollama":
         from langchain_ollama import ChatOllama
 
         return ChatOllama(
-            model=config.router_model_name,
+            model=model,
             base_url=config.ollama_base_url,
             temperature=0,
         )
     return ChatGroq(
-        model=config.router_model_name,
+        model=model,
         temperature=0,
-        max_tokens=config.router_max_tokens,
+        max_tokens=max_tokens,
+    )
+
+
+def create_router_model(config: Settings = settings):
+    return _chat_model(
+        config, config.resolved_router_provider, config.router_model_name, config.router_max_tokens
     )
 
 
 def create_judge_model(config: Settings = settings):
-    provider = config.resolved_eval_provider
-    if provider == "bedrock":
-        return ChatBedrockConverse(
-            model=config.eval_judge_model,
-            region_name=config.aws_region,
-            credentials_profile_name=config.aws_profile,
-            temperature=0,
-            max_tokens=config.eval_judge_max_tokens,
-        )
-    if provider == "ollama":
-        from langchain_ollama import ChatOllama
-
-        return ChatOllama(
-            model=config.eval_judge_model,
-            base_url=config.ollama_base_url,
-            temperature=0,
-        )
-    return ChatGroq(
-        model=config.eval_judge_model,
-        temperature=0,
-        max_tokens=config.eval_judge_max_tokens,
+    return _chat_model(
+        config, config.resolved_eval_provider, config.eval_judge_model, config.eval_judge_max_tokens
     )

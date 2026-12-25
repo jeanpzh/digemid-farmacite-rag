@@ -18,7 +18,6 @@ EmbeddingProvider = Literal["bedrock", "ollama"]
 RetrievalMode = Literal["vector", "hybrid", "hybrid_rerank"]
 McpQueryRouting = Literal["direct", "routed"]
 PdfParserMode = Literal["pypdf", "layout"]
-Environment = Literal["development", "production"]
 
 class Settings(VoiceSettings):
     model_name : str = "qwen/qwen3.6-27b"
@@ -37,7 +36,6 @@ class Settings(VoiceSettings):
     embedding_dimension: int = EMBEDDING_DIMENSION
     aws_region: str = "us-east-2"
     chat_provider: ChatProvider = "groq"
-    environment: Environment = "development"
     groq_api_key: str | None = None
     reasoning_format: ReasoningFormat = "hidden"
     reasoning_effort: str = "none"
@@ -52,8 +50,7 @@ class Settings(VoiceSettings):
         "page",
         "start_index",
     ]
-    db_pool_min_size: int = 1
-    db_pool_max_size: int = 4
+    db_pool_max_size: int = Field(default=4, ge=1)
     db_pool_timeout: float = 30.0
     query_count: int = 5
     retrieval_max_distance: float = Field(default=0.7, ge=0)

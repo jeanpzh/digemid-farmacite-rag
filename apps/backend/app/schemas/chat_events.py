@@ -5,19 +5,19 @@ from pydantic import AnyHttpUrl, BaseModel, Field, model_serializer, model_valid
 
 
 class CitationSource(BaseModel):
-    document_id: str = Field(min_length=1, max_length=200)
-    document_version: str = Field(min_length=1, max_length=200)
-    chunk_id: str = Field(min_length=1, max_length=200)
+    document_id: str = Field(serialization_alias="documentId", min_length=1, max_length=200)
+    document_version: str = Field(serialization_alias="documentVersion", min_length=1, max_length=200)
+    chunk_id: str = Field(serialization_alias="chunkId", min_length=1, max_length=200)
     filename: str = Field(min_length=1, max_length=500)
     url: AnyHttpUrl | None = None
 
 
 class CitationLocation(BaseModel):
     page: int = Field(ge=1)
-    page_label: str | None = None
-    total_pages: int | None = None
-    start_index: int = Field(ge=0)
-    end_index: int = Field(ge=0)
+    page_label: str | None = Field(default=None, serialization_alias="pageLabel")
+    total_pages: int | None = Field(default=None, serialization_alias="totalPages")
+    start_index: int = Field(serialization_alias="startIndex", ge=0)
+    end_index: int = Field(serialization_alias="endIndex", ge=0)
 
     @model_validator(mode="after")
     def validate_range(self) -> "CitationLocation":

@@ -14,9 +14,7 @@ def create_embedding_service(config: Settings = settings) -> Embeddings:
             dimensions=config.embedding_dimension,
             normalize=True,
         )
-    if config.embedding_provider == "ollama":
-        return OllamaEmbeddings(
-            model=config.embedding_model,
-            base_url=config.ollama_base_url,
-        )
-    raise ValueError(f"Unsupported embedding provider: {config.embedding_provider}")
+    return OllamaEmbeddings(
+        model=config.embedding_model,
+        base_url=config.ollama_base_url,
+    )

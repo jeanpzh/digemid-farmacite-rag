@@ -6,11 +6,9 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
-    Index,
     Integer,
     String,
     Text,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -19,18 +17,7 @@ from app.models.base import Base
 
 class Document(Base):
     __tablename__ = "documents"
-    __table_args__ = (
-        UniqueConstraint("doc_hash", "collection", name="documents_doc_hash_collection_key"),
-        UniqueConstraint("storage_key", "collection", name="documents_collection_storage_key"),
-        Index(
-            "documents_collection_status_idx",
-            "collection",
-            "status",
-            "lease_until",
-            "created_at",
-        ),
-        {"schema": "rag"},
-    )
+    __table_args__ = {"schema": "rag"}
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     doc_hash: Mapped[str] = mapped_column(String, nullable=False)

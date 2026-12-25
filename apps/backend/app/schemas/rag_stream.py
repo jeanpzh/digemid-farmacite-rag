@@ -3,7 +3,9 @@
 import json
 from typing import Literal
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.chat_events import Citation, RetrievalStatusChanged
 
 STREAM_MEDIA_TYPE = "text/event-stream"
 STREAM_HEADERS = {
@@ -27,56 +29,16 @@ class StartEvent(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
-class RetrievalStatus(BaseModel):
-    phase: Literal["retrieval"] = "retrieval"
-    state: Literal["active", "complete", "error"]
-    label: str
-
-
 class RetrievalStatusEvent(BaseModel):
     type: Literal["data-status"] = "data-status"
-    data: RetrievalStatus
+    data: RetrievalStatusChanged
     transient: bool = True
-
-
-class CitationLocation(BaseModel):
-    page: int = Field(ge=1)
-    page_label: str | None = Field(default=None, alias="pageLabel")
-    total_pages: int | None = Field(default=None, alias="totalPages")
-    start_index: int = Field(alias="startIndex", ge=0)
-    end_index: int = Field(alias="endIndex", ge=0)
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_range(self) -> "CitationLocation":
-        if self.end_index < self.start_index:
-            raise ValueError("citation end_index must be greater than start_index")
-        return self
-
-
-class CitationSource(BaseModel):
-    document_id: str = Field(alias="documentId")
-    document_version: str = Field(alias="documentVersion")
-    chunk_id: str = Field(alias="chunkId")
-    filename: str
-    url: AnyHttpUrl | None = None
-
-    model_config = ConfigDict(populate_by_name=True)
-
-
-class StreamCitation(BaseModel):
-    id: str
-    label: str
-    source: CitationSource
-    location: CitationLocation
-    excerpt: str
 
 
 class CitationEvent(BaseModel):
     type: Literal["data-citation"] = "data-citation"
     id: str
-    data: StreamCitation
+    data: Citation
 
 
 class TurnMetricsEvent(BaseModel):

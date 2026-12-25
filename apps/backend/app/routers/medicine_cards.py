@@ -38,15 +38,7 @@ class CompareDocumentsRequest(BaseModel):
 
 
 def _get_store(request: Request) -> MedicineCardStore:
-    store = getattr(request.app.state, "medicine_card_store", None)
-    if store is None:
-        store = MedicineCardStore(
-            db_engine=engine(),
-            collection=settings.vector_collection,
-            enabled=settings.medicine_cards_enabled,
-        )
-        request.app.state.medicine_card_store = store
-    return store
+    return request.app.state.medicine_card_store
 
 
 @router.get("")
@@ -112,12 +104,7 @@ async def compare_medicine_documents(
     payload: CompareDocumentsRequest,
     request: Request,
 ):
-    comparison_service = getattr(request.app.state, "medicine_comparison", None)
-    if comparison_service is None:
-        raise HTTPException(
-            status_code=503,
-            detail="El servicio de comparación de medicamentos no está inicializado.",
-        )
+    comparison_service = request.app.state.medicine_comparison
     if payload.left_document_id == payload.right_document_id:
         raise HTTPException(
             status_code=400,
@@ -146,12 +133,7 @@ async def get_medicine_card(card_id: int, request: Request):
 
 @router.post("/extract/{document_id}")
 async def extract_medicine_card(document_id: int, request: Request):
-    extractor = getattr(request.app.state, "medicine_card_extractor", None)
-    if extractor is None:
-        raise HTTPException(
-            status_code=503,
-            detail="El extractor de fichas de medicamentos no está inicializado.",
-        )
+    extractor = request.app.state.medicine_card_extractor
     try:
         card = await extractor.extract_for_document(document_id, auto_review=False)
     except LookupError as exc:

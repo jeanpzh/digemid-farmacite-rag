@@ -8,7 +8,6 @@ from sqlalchemy.pool import NullPool
 from langchain_postgres import PGEngine
 
 DB_URL = settings.supabase_db_url
-DB_POOL_MIN_SIZE = settings.db_pool_min_size
 DB_POOL_MAX_SIZE = settings.db_pool_max_size
 DB_POOL_TIMEOUT = settings.db_pool_timeout
 
@@ -27,8 +26,6 @@ def _database_url() -> str:
 
 @lru_cache(maxsize=1)
 def engine():
-    if DB_POOL_MIN_SIZE < 1 or DB_POOL_MAX_SIZE < DB_POOL_MIN_SIZE:
-        raise RuntimeError("DB_POOL_MIN_SIZE/MAX_SIZE configuration is invalid")
     db_engine = create_engine(
         _database_url(),
         pool_size=DB_POOL_MAX_SIZE,
@@ -79,10 +76,3 @@ def advisory_lock() -> Iterator[None]:
             )
         connection.close()
         lock_engine.dispose()
-
-
-def close_engine() -> None:
-    if engine.cache_info().currsize:
-        engine().dispose()
-        session_factory.cache_clear()
-        engine.cache_clear()
